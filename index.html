@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Oh! My Orchard! — Living 2.5D Cozy Orchard Strategy</title>
+  <meta name="description" content="Grow the valley's Top Orchard! Plant fruit groves, read the Weather Almanac, insure against storms, roll the 3D wooden Season Die, and trade with rival animal farmers.">
+  <meta property="og:title" content="Oh! My Orchard! — Cozy Orchard Strategy">
+  <meta property="og:description" content="Plant fruit groves, weather 8 animated valley storms, build cozy orchard structures, and trade with rival farmers.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://ohmyorchard.icf.games/assets/valley-backdrop.jpg">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-group">
+        <img id="hud-avatar" class="brand-avatar" src="./assets/characters/early-bird.png" alt="Player character">
+        <div>
+          <h1 class="brand-title">Oh! My Orchard!</h1>
+          <div id="hud-role" class="brand-sub">Choose your farmer to begin</div>
+        </div>
+      </div>
+
+      <div class="hud-pills">
+        <span class="hud-pill" id="hud-round">Round 1</span>
+        <span class="hud-pill season" id="hud-season" title="Current calendar season bonus">🌱 Spring · Y1</span>
+        <span class="hud-pill bucks" id="hud-bucks">$10 / $50</span>
+        <span class="hud-pill groves" id="hud-groves">0 / 6 Groves</span>
+        <span class="hud-pill forecast" id="hud-forecast">Forecast: —</span>
+      </div>
+
+      <div class="topbar-controls">
+        <button id="btn-trophies" class="btn ghost" type="button" title="View your unlocked Valley Trophy Ribbons">🏆 0/8</button>
+        <button id="btn-reel" class="btn ghost" type="button" title="Preview all 8 event videos & storm audio">🎬 Events</button>
+        <button id="btn-ambience" class="btn ghost" type="button" title="Toggle cozy orchard ambience">🌿 Meadow: ON</button>
+        <button id="btn-mute" class="btn ghost" type="button" title="Toggle all sound (M)">🔊 Sound: ON</button>
+        <button id="btn-new" class="btn ghost" type="button">New Game</button>
+      </div>
+    </header>
+
+    <main class="main-grid">
+      <section class="orchard-column">
+        <div class="orchard-stage" id="orchard-stage">
+          <div class="weather-fx" id="weather-fx"></div>
+          <canvas id="weather-canvas" class="weather-canvas" aria-hidden="true"></canvas>
+
+          <div class="insurance-dome" id="insurance-dome">
+            <span class="insurance-badge">🛡️ Orchard Insured This Round (+$5 / lost grove)</span>
+          </div>
+
+          <!-- PRONOUNCED 3D WOODEN DICE TRAY OVERLAY -->
+          <div class="dice-overlay" id="dice-overlay" aria-live="polite">
+            <div class="dice-tray">
+              <div class="dice-banner-label" id="dice-banner-label">Rolling Season Die…</div>
+              <div class="dice-arena">
+                <div class="dice-shadow" id="dice-shadow"></div>
+                <div class="dice-cube-wrap" id="dice-cube-wrap">
+                  <div class="dice-cube" id="dice-cube">
+                    <div class="cube-face face-1"><span class="pip c"></span></div>
+                    <div class="cube-face face-2"><span class="pip tl"></span><span class="pip br"></span></div>
+                    <div class="cube-face face-3"><span class="pip tl"></span><span class="pip c"></span><span class="pip br"></span></div>
+                    <div class="cube-face face-4"><span class="pip tl"></span><span class="pip tr"></span><span class="pip bl"></span><span class="pip br"></span></div>
+                    <div class="cube-face face-5"><span class="pip tl"></span><span class="pip tr"></span><span class="pip c"></span><span class="pip bl"></span><span class="pip br"></span></div>
+                    <div class="cube-face face-6"><span class="pip tl"></span><span class="pip tr"></span><span class="pip ml"></span><span class="pip mr"></span><span class="pip bl"></span><span class="pip br"></span></div>
+                  </div>
+                </div>
+              </div>
+              <div class="dice-verdict" id="dice-verdict">Tumbling across the valley tray…</div>
+            </div>
+          </div>
+
+          <!-- EVENT CINEMA + VIDEO BANNER -->
+          <div class="event-banner" id="event-banner" role="status" aria-live="polite">
+            <div class="event-cinema">
+              <video id="event-video" class="event-video" autoplay loop muted playsinline preload="auto"></video>
+              <div class="event-cinema-overlay">
+                <h2 class="event-title" id="event-title">Event</h2>
+                <div class="die-face" id="die-face" title="Your die roll">🎲</div>
+              </div>
+            </div>
+            <div class="event-body">
+              <div id="event-desc" class="event-desc"></div>
+              <div class="event-rows" id="event-rows"></div>
+              <div class="event-actions">
+                <button id="btn-next-round" class="btn primary" type="button">Next Season → (Space)</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="plots-layer" id="plots-layer" aria-label="Your planted orchard groves"></div>
+          <div class="structures-yard" id="structures-yard" aria-label="Your built orchard structures"></div>
+          <div class="banter-toast-stack" id="banter-toast-stack" aria-live="polite"></div>
+          <div class="float-layer" id="float-layer"></div>
+        </div>
+
+        <div class="action-dock">
+          <div>
+            <div class="dock-label" id="nursery-label">3-Sapling Market Nursery ($5 each — Pick Your Strategy)</div>
+            <div class="nursery-group" id="nursery-group"></div>
+          </div>
+
+          <div class="utility-actions">
+            <button id="btn-mystery" class="btn" type="button">🌱 Mystery Sapling ($4)</button>
+            <button id="btn-build" class="btn" type="button">🏡 Build ($16+)</button>
+            <button id="btn-insure" class="btn gold" type="button">🛡️ Buy Insurance ($5)</button>
+            <button id="btn-work" class="btn" type="button">🧰 Extra Work (+$5)</button>
+            <button id="btn-trade" class="btn primary" type="button">🤝 Trade Stall</button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="sidebar">
+        <div class="sidebar-section">
+          <h2>Valley Farmers (Race to Top Orchard)</h2>
+          <div class="rival-list" id="rival-list"></div>
+        </div>
+        <div class="log-section">
+          <div class="sidebar-tabs" role="tablist">
+            <button id="tab-chat" class="tab-btn active" type="button" role="tab" aria-selected="true">💬 Valley Chatter</button>
+            <button id="tab-log" class="tab-btn" type="button" role="tab" aria-selected="false">📜 Almanac</button>
+          </div>
+          <div id="pane-chat" class="tab-pane active">
+            <div class="emoji-bar" id="emoji-bar" aria-label="Send an emoji reaction to your neighbors"></div>
+            <ul class="chat-list" id="chat-list"></ul>
+          </div>
+          <div id="pane-log" class="tab-pane">
+            <ul class="log-list" id="log-list"></ul>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- START / CHARACTER PICKER MODAL -->
+  <div class="modal-backdrop" id="start-modal">
+    <div class="modal-card">
+      <h1>🍎 Oh! My Orchard!</h1>
+      <p class="modal-lead">
+        Grow the valley's Top Orchard! Each farmer earns <strong>$2/round</strong> on their favorite fruit,
+        <strong>$1</strong> on neutral fruits, and <strong>$0</strong> on their dud fruit. Read the Season Forecast,
+        insure against storms, roll the 3D wooden Season Die, and trade dud groves with rival farmers!
+      </p>
+      <div class="char-grid" id="char-grid"></div>
+      <div class="setup-bar">
+        <div class="setup-controls">
+          <label>Mode:
+            <select id="sel-mode">
+              <option value="living" selected>Living Orchard (Nursery + Forecast)</option>
+              <option value="classic">Classic Manual (Blind Top-Deck)</option>
+            </select>
+          </label>
+          <label>Goal:
+            <select id="sel-pace">
+              <option value="sprint" selected>Quick Harvest (6 groves &amp; $50)</option>
+              <option value="standard">Full Tabletop (10–12 groves &amp; $100–$120)</option>
+              <option value="grand">Grand Orchard (15 groves &amp; $180)</option>
+              <option value="endless">Endless Valley (Grow Forever)</option>
+            </select>
+          </label>
+          <label>Farmers:
+            <select id="sel-players">
+              <option value="4" selected>You + 3 AI Rivals</option>
+              <option value="6">Full Valley (You + 5 AI)</option>
+              <option value="2">Head-to-Head (You + 1 AI)</option>
+            </select>
+          </label>
+        </div>
+        <div class="start-actions">
+          <button id="btn-resume-game" class="btn gold hidden" type="button">💾 Resume Saved Orchard</button>
+          <button id="btn-start-game" class="btn primary" type="button">🌱 Start Growing!</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TRADE STALL MODAL -->
+  <div class="modal-backdrop hidden" id="trade-modal">
+    <div class="modal-card">
+      <h2>🤝 Valley Trade Stall (1 Free Swap / Round)</h2>
+      <p class="modal-lead">Offer one of your groves (especially a $0 Dud!) to a rival farmer who values it more.</p>
+      <div class="trade-grid">
+        <div class="trade-box">
+          <div class="dock-label">1. Your Grove to Give</div>
+          <div class="trade-list" id="trade-give-list"></div>
+        </div>
+        <div class="trade-box">
+          <div class="dock-label">2. Rival Grove You Want</div>
+          <div class="trade-list" id="trade-want-list"></div>
+        </div>
+      </div>
+      <div class="trade-feedback" id="trade-feedback"></div>
+      <div class="setup-bar">
+        <button id="btn-close-trade" class="btn" type="button">Close</button>
+        <button id="btn-confirm-trade" class="btn primary" type="button">Propose Swap</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- WEATHER & EVENT VIDEO REEL MODAL -->
+  <div class="modal-backdrop hidden" id="reel-modal">
+    <div class="modal-card">
+      <h2>🎬 Orchard Weather &amp; Storm Reel</h2>
+      <p class="modal-lead">Click any Season Event to preview its looping storybook video, storm audio, and live orchard weather VFX.</p>
+      <div class="reel-stage">
+        <video id="reel-video" class="reel-video" autoplay loop muted playsinline preload="auto"></video>
+        <div class="reel-caption" id="reel-caption">Select an event below to watch &amp; listen.</div>
+      </div>
+      <div class="reel-grid" id="reel-grid"></div>
+      <div class="setup-bar">
+        <button id="btn-test-dice" class="btn gold" type="button">🎲 Test 3D Dice Roll</button>
+        <button id="btn-close-reel" class="btn primary" type="button">Back to Orchard</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- COZY ORCHARD STRUCTURES WORKSHOP MODAL -->
+  <div class="modal-backdrop hidden" id="build-modal">
+    <div class="modal-card">
+      <h2>🏡 Orchard Structures Workshop</h2>
+      <p class="modal-lead">Build permanent upgrades for your valley (counts as your turn action, Round 2+).</p>
+      <div class="struct-grid" id="struct-grid"></div>
+      <div class="setup-bar">
+        <span class="modal-lead modal-note">Built structures stay with your orchard all game—including Endless Valley!</span>
+        <button id="btn-close-build" class="btn" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- VALLEY TROPHY RIBBONS MODAL -->
+  <div class="modal-backdrop hidden" id="trophy-modal">
+    <div class="modal-card">
+      <h2>🏆 Valley Trophy Ribbons</h2>
+      <p class="modal-lead">Saved automatically on this browser as you grow, trade, and weather storms.</p>
+      <div class="trophy-grid" id="trophy-grid"></div>
+      <div class="setup-bar">
+        <button id="btn-close-trophies" class="btn primary" type="button">Back to Orchard</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GAME OVER MODAL -->
+  <div class="modal-backdrop hidden" id="gameover-modal">
+    <div class="modal-card">
+      <h1 id="gameover-title">🏆 Top Orchard!</h1>
+      <p id="gameover-summary" class="modal-lead"></p>
+      <div class="rival-list" id="gameover-standings"></div>
+      <div class="setup-bar">
+        <button id="btn-keep-endless" class="btn gold" type="button">🌾 Keep Growing (Endless)</button>
+        <button id="btn-play-again" class="btn primary" type="button">🌱 Play Another Season</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
