@@ -333,29 +333,30 @@ html, body {
   white-space: nowrap;
 }
 
-/* 12-16 TERRACED FARM PLOTS ON THE SUNLIT MEADOW */
+/* 12-16 TERRACED FARM PLOTS ANCHORED SQUARELY INSIDE THE FOREGROUND SUNLIT MEADOW BELOW THE FENCE */
 .plots-layer {
   position: absolute;
-  left: 6%;
-  right: 6%;
-  top: 40%;
-  bottom: 5%;
+  left: 5%;
+  right: 5%;
+  top: 57%;
+  bottom: 4%;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   grid-template-rows: repeat(3, 1fr);
-  gap: 4px 14px;
+  gap: 2px 12px;
   z-index: 4;
 }
 
 .plots-layer.expanded {
-  top: 33%;
+  top: 53%;
+  bottom: 3%;
   grid-template-rows: repeat(4, 1fr);
-  gap: 2px 10px;
+  gap: 0px 10px;
 }
 
 .plots-layer.expanded .tree-sprite {
-  width: min(98px, 11vh);
-  height: min(98px, 11vh);
+  width: min(86px, 9.8vh, 16vw);
+  height: min(86px, 9.8vh, 16vw);
 }
 
 /* FLOATING CHARACTER BANTER SPEECH TOASTS */
@@ -440,19 +441,50 @@ html, body {
 
 .farm-plot.planted .plot-soil {
   border-color: transparent;
-  background: radial-gradient(ellipse at center, rgba(44, 30, 20, 0.42) 0%, transparent 72%);
+  background: radial-gradient(ellipse at center, rgba(38, 24, 14, 0.52) 0%, rgba(38, 24, 14, 0.18) 55%, transparent 78%);
+  transform: scaleX(1.08);
 }
+
+.farm-plot.row-0 { z-index: 1; }
+.farm-plot.row-1 { z-index: 2; }
+.farm-plot.row-2 { z-index: 3; }
+.farm-plot.row-3 { z-index: 4; }
+
+.farm-plot.row-0 .tree-sprite { scale: 0.86; }
+.farm-plot.row-1 .tree-sprite { scale: 0.95; }
+.farm-plot.row-2 .tree-sprite { scale: 1.03; }
+.farm-plot.row-3 .tree-sprite { scale: 1.06; }
 
 .tree-sprite {
   position: absolute;
-  bottom: 8px;
-  width: min(122px, 13.5vh, 20vw);
-  height: min(122px, 13.5vh, 20vw);
+  bottom: 10px;
+  width: min(102px, 11.8vh, 18vw);
+  height: min(102px, 11.8vh, 18vw);
   object-fit: contain;
   transform-origin: bottom center;
   animation: gentleSway 4.2s ease-in-out infinite;
   filter: drop-shadow(0 6px 5px rgba(34, 24, 14, 0.35));
   pointer-events: none;
+}
+
+/* SUBTLE SEASONAL ATMOSPHERE OVERLAY ON THE VALLEY */
+.orchard-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  transition: background 0.6s ease;
+  background: radial-gradient(ellipse at 72% 18%, rgba(255, 244, 196, 0.14), transparent 62%);
+}
+.orchard-stage[data-season="summer"]::after {
+  background: radial-gradient(ellipse at 70% 14%, rgba(255, 226, 132, 0.22), transparent 65%);
+}
+.orchard-stage[data-season="autumn"]::after {
+  background: linear-gradient(180deg, rgba(224, 128, 42, 0.16) 0%, rgba(186, 98, 28, 0.12) 100%);
+}
+.orchard-stage[data-season="winter"]::after {
+  background: linear-gradient(180deg, rgba(164, 206, 242, 0.22) 0%, rgba(215, 232, 248, 0.14) 100%);
 }
 
 .extra-groves-pill {
@@ -1298,6 +1330,51 @@ html, body {
   }
   .char-grid { grid-template-columns: repeat(2, 1fr); }
   .trade-grid { grid-template-columns: 1fr; }
+
+  /* Mobile accessibility: ensure all interactive buttons meet >=44px tap targets */
+  .utility-actions .btn,
+  .topbar-controls .btn,
+  .tab-btn,
+  .emoji-btn,
+  .sapling-card,
+  .start-actions .btn,
+  .event-actions .btn {
+    min-height: 44px;
+  }
+  /* Sticky only where the banner scrolls; on a desktop it covered event rows (homelab's read of #7). */
+  .event-actions {
+    position: sticky;
+    bottom: 0;
+    background: var(--panel-bg);
+    padding: 10px 0 2px;
+    border-top: 1px solid rgba(124, 77, 43, 0.18);
+    z-index: 2;
+  }
+  .emoji-bar {
+    gap: 6px;
+  }
+  .emoji-btn {
+    padding: 8px 4px;
+    font-size: 0.78rem;
+  }
+  .tab-btn {
+    padding: 10px 10px;
+    font-size: 0.84rem;
+  }
+  /* Keep Start Growing CTA visible without scrolling past all 6 farmers on phones */
+  #start-modal .setup-bar {
+    position: sticky;
+    bottom: -20px;
+    background: var(--cream);
+    padding: 12px 0 8px;
+    margin-bottom: -8px;
+    z-index: 5;
+    box-shadow: 0 -10px 20px rgba(44, 30, 20, 0.14);
+  }
+  .plots-layer {
+    top: 56%;
+    bottom: 5%;
+  }
 }
 
 @media (max-width: 640px) {

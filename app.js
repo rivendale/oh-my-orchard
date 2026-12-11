@@ -520,9 +520,11 @@ function renderOrchardPlots() {
 
   const hasCider = (human.structures || []).includes('cider-press');
 
+  const cols = 4;
   for (let slot = 0; slot < plotCount; slot++) {
+    const rowIdx = Math.floor(slot / cols);
     const grove = slotMap.get(slot);
-    const plot = el('div', `farm-plot${grove ? ' planted' : ''}`);
+    const plot = el('div', `farm-plot row-${rowIdx}${grove ? ' planted' : ''}`);
     if (grove) {
       const fruit = FRUIT_BY_ID[grove.fruitId];
       const y = yieldForFruit(human.charId, grove.fruitId);
@@ -558,13 +560,15 @@ function renderActionDock() {
   const costs = getSaplingCosts(state);
   const season = getCalendarSeason(state.round);
   const ownedStructs = human.structures || [];
+  const stageEl = $('orchard-stage');
+  if (stageEl) stageEl.dataset.season = season.name.toLowerCase();
 
   $('nursery-label').textContent =
     state.mode === 'classic'
-      ? 'Classic Manual Mode — Draw Top Orchard Card ($5)'
+      ? 'Classic Manual Mode — Buy Top Orchard Card ($5) to Roll Season Die'
       : isRound1
-        ? 'Round 1: Plant Your First Orchard Grove ($5)'
-        : `${season.icon} ${season.name}: ${season.bonus}`;
+        ? 'Round 1: Pick Your First Sapling ($5) — Planting Rolls the 3D Season Die!'
+        : `${season.icon} ${season.name}: ${season.bonus} · Pick 1 Action to Roll Season Die`;
 
   const nurseryEl = $('nursery-group');
   nurseryEl.replaceChildren();
