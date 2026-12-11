@@ -1535,6 +1535,7 @@ function presentEventOutcome(outcome) {
 
   $('btn-next-round').disabled = Boolean(winnerId);
   $('event-banner').classList.add('visible');
+  $('event-banner').scrollTop = 0; // each round's result opens at its top; the scroll offset used to carry over
   checkAndUnlockTrophies();
   persistLiveGame();
   renderAll();
