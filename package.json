@@ -1,0 +1,15 @@
+{
+  "name": "oh-my-orchard",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Oh! My Orchard! — Living 2.5D cozy orchard-builder and weather/risk strategy browser game for icf.games.",
+  "scripts": {
+    "test": "node --test tests/engine.test.mjs",
+    "build": "node scripts/build.mjs",
+    "check": "npm test && npm run build"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}
