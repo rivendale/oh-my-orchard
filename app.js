@@ -1136,6 +1136,7 @@ function wireEvents() {
       $('trophy-modal').classList.add('hidden');
       if (state && !$('start-modal').classList.contains('hidden')) {
         $('start-modal').classList.add('hidden');
+        if (state.phase === 'gameover') $('gameover-modal').classList.remove('hidden');
       }
     }
   });
