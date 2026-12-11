@@ -1,16 +1,17 @@
 /**
  * Oh! My Orchard! — Cozy Valley Banter & Emoji Reaction Engine.
  * Generates wholesome, in-character back-and-forth comments among the 6 animal
- * farmers reacting to storms, dodges, insurance payouts, trades, and player emojis.
+ * farmers reacting to storms, dodges, insurance payouts, trades, and player emojis,
+ * while reflecting actual traded fruit and avoiding adjacent repeated replies.
  */
 
-import { CHAR_BY_ID, FRUIT_BY_ID, yieldForFruit } from './engine.js';
+import { CHAR_BY_ID, FRUIT_BY_ID, effectiveYieldForFruit } from './engine.js';
 
 export const PLAYER_EMOJIS = [
   { id: 'wave',   emoji: '👋', label: 'Hey!',      bubble: '👋 Howdy, neighbors!' },
   { id: 'party',  emoji: '🎉', label: 'Nice!',     bubble: '🎉 Sweet harvest!' },
   { id: 'whew',   emoji: '😅', label: 'Whew!',     bubble: '😅 That was close!' },
-  { id: 'luck',   emoji: '🍀', label: 'Luck!',     bubble: '🍀 Good luck this season!' },
+  { id: 'luck',   emoji: '🍀', label: 'Luck!',     bubble: '🍀 Good luck this round!' },
   { id: 'shield', emoji: '🛡️', label: 'Safe!',     bubble: '🛡️ Playing it safe!' },
   { id: 'trade',  emoji: '🤝', label: 'Trade?',    bubble: '🤝 Anyone up for a swap?' },
   { id: 'fruit',  emoji: '🍎', label: 'Yum!',      bubble: '🍎 Fresh orchard fruit!' },
@@ -33,13 +34,13 @@ const CHAR_VOICE = {
     idle: 'Keeping an eye on any Orange saplings in the nursery! 🐱🍊',
   },
   'wise-owl': {
-    greet: 'Hoo-hoo, welcome to another fine season in the valley! 🦉🌿',
+    greet: 'Hoo-hoo, welcome to another fine round in the valley! 🦉🌿',
     party: 'Well earned! Patience always yields the sweetest fruit. 🦉🎉',
     whew: 'A narrow escape — my feathers are still ruffled! 🦉💨',
     luck: 'May gentle winds favor every grove today! 🦉🍀',
     shield: 'Foresight beats fortune whenever thunder rumbles! 🦉🛡️',
     fruit: 'A quiet grove of silver Olives is pure peace. 🦉🫒',
-    whoa: 'The valley Almanac warned us this season would be lively! 🦉🌦️',
+    whoa: 'The valley Almanac warned us this round would be lively! 🦉🌦️',
     insuredWin: 'Aha! Insurance shines brightest when skies turn dark! 🦉✨',
     stormHit: 'Every sturdy orchard weathers a storm or two — chin up! 🦉💛',
     sunny: 'Splendid sunshine! Even the youngest saplings are beaming. 🦉☀️',
@@ -48,7 +49,7 @@ const CHAR_VOICE = {
   },
   'early-bird': {
     greet: 'Chirp-chirp! Up at dawn and ready to plant! 🐦🌅',
-    party: 'Woohoo! That is what I call a blue-ribbon season! 🐦🎉',
+    party: 'Woohoo! That is what I call a blue-ribbon harvest! 🐦🎉',
     whew: 'Whew! Dodged that storm by a feather! 🐦😅',
     luck: 'Early birds make their own luck — wishing you great rolls! 🐦🍀',
     shield: 'Good thinking! Better safe before the clouds roll in! 🐦🛡️',
@@ -90,7 +91,7 @@ const CHAR_VOICE = {
   },
   'worker-bee': {
     greet: 'Buzz-buzz! Sleeves rolled up and ready for harvest! 🐝🌾',
-    party: 'Sweet as honey! What a terrific season! 🐝🍯',
+    party: 'Sweet as honey! What a terrific round! 🐝🍯',
     whew: 'Close call! My wings were buzzing overtime! 🐝😅',
     luck: 'Hard work plus a sprinkle of luck — you have got this! 🐝🍀',
     shield: 'Sturdy planning keeps the hive happy and dry! 🐝🛡️',
@@ -100,7 +101,7 @@ const CHAR_VOICE = {
     stormHit: 'Keep buzzing! One Sunny Day and you will bounce right back! 🐝🌻',
     sunny: 'Double harvest! The whole valley is humming! 🐝☀️',
     goose: 'Honk-honk! Those geese are chaos on two webbed feet! 🐝😂',
-    idle: 'Stacking golden Pear groves one busy season at a time! 🐝🍐',
+    idle: 'Stacking golden Pear groves one busy round at a time! 🐝🍐',
   },
 };
 
@@ -110,11 +111,14 @@ const REPLIES = {
     'Haha, right on the money, neighbor! 😄',
     'That is the valley spirit right there! 🌿',
     'Hear, hear! Pass the cider! 🍎',
+    'Every grove counts in this valley! 🌳',
+    'Nothing beats a lively harvest together! 🧺',
   ],
   stormCheer: [
     'Hang in there — sunny skies are always around the corner! ☀️',
     'We will all pitch in to help replant! 🌱💛',
     'Next roll is bound to be a lucky one! 🎲🍀',
+    'Shake off the storm — one good trade turns it around! 🤝',
   ],
   tradeHint: [
     'Do not forget you get one free swap at the Trade Stall each round! 🤝',
@@ -122,8 +126,13 @@ const REPLIES = {
   ],
 };
 
-function pick(arr, rng) {
-  return arr[Math.floor(rng() * arr.length) % arr.length];
+function pick(arr, rng, avoidSet = null) {
+  if (!avoidSet || avoidSet.size === 0) {
+    return arr[Math.floor(rng() * arr.length) % arr.length];
+  }
+  const fresh = arr.filter((item) => !avoidSet.has(item));
+  const pool = fresh.length > 0 ? fresh : arr;
+  return pool[Math.floor(rng() * pool.length) % pool.length];
 }
 
 function getAiPlayers(state) {
@@ -131,16 +140,17 @@ function getAiPlayers(state) {
 }
 
 /**
- * Generates 1-2 wholesome back-and-forth lines from AI farmers after a round resolves.
+ * Generates 1-2 wholesome back-and-forth lines from AI farmers after a round resolves,
+ * suppressing adjacent identical lines when recentTexts are provided (OMO-14).
  */
-export function generateRoundBanter(state, outcome) {
+export function generateRoundBanter(state, outcome, recentTexts = []) {
   const ais = getAiPlayers(state);
   if (ais.length === 0) return [];
   const rng = state._rng || Math.random;
+  const avoid = new Set(recentTexts.slice(0, 6));
   const { event, results } = outcome;
   const lines = [];
 
-  // Check notable round highlights first
   const insuredWinner = results.find((r) => r.insured && r.lostCount > 0);
   const hitVictim = results.find((r) => !r.insured && r.lostCount > 0);
   const speaker1 =
@@ -153,51 +163,71 @@ export function generateRoundBanter(state, outcome) {
   const v1 = CHAR_VOICE[speaker1.charId] || CHAR_VOICE['early-bird'];
 
   if (insuredWinner) {
-    lines.push({ charId: speaker1.charId, name: speaker1.name, text: v1.insuredWin });
+    lines.push({ charId: speaker1.charId, name: speaker1.name, text: v1.insuredWin, round: state.round });
     if (speaker2) {
-      lines.push({ charId: speaker2.charId, name: speaker2.name, text: pick(REPLIES.agree, rng) });
+      lines.push({ charId: speaker2.charId, name: speaker2.name, text: pick(REPLIES.agree, rng, avoid), round: state.round });
     }
     return lines;
   }
 
   if (event.id === 'goose') {
-    lines.push({ charId: speaker1.charId, name: speaker1.name, text: v1.goose });
+    lines.push({ charId: speaker1.charId, name: speaker1.name, text: v1.goose, round: state.round });
     if (speaker2) {
       const v2 = CHAR_VOICE[speaker2.charId];
-      lines.push({ charId: speaker2.charId, name: speaker2.name, text: v2.goose });
+      lines.push({ charId: speaker2.charId, name: speaker2.name, text: v2.goose, round: state.round });
     }
     return lines;
   }
 
   if (event.id === 'sunny' || event.id === 'riches') {
-    lines.push({ charId: speaker1.charId, name: speaker1.name, text: event.id === 'sunny' ? v1.sunny : v1.party });
+    lines.push({ charId: speaker1.charId, name: speaker1.name, text: event.id === 'sunny' ? v1.sunny : v1.party, round: state.round });
     if (speaker2) {
-      lines.push({ charId: speaker2.charId, name: speaker2.name, text: pick(REPLIES.agree, rng) });
+      lines.push({ charId: speaker2.charId, name: speaker2.name, text: pick(REPLIES.agree, rng, avoid), round: state.round });
     }
     return lines;
   }
 
   if (hitVictim) {
-    lines.push({ charId: speaker1.charId, name: speaker1.name, text: v1.stormHit });
+    lines.push({ charId: speaker1.charId, name: speaker1.name, text: v1.stormHit, round: state.round });
     if (speaker2) {
-      lines.push({ charId: speaker2.charId, name: speaker2.name, text: pick(REPLIES.stormCheer, rng) });
+      lines.push({ charId: speaker2.charId, name: speaker2.name, text: pick(REPLIES.stormCheer, rng, avoid), round: state.round });
     }
     return lines;
   }
 
   // Quiet / dodged round: playful character banter + subtle trade cue
   const useWhew = event.kind === 'disaster' && rng() < 0.55;
-  lines.push({ charId: speaker1.charId, name: speaker1.name, text: useWhew ? v1.whew : v1.idle });
+  const leadLine = useWhew ? v1.whew : v1.idle;
+  lines.push({ charId: speaker1.charId, name: speaker1.name, text: leadLine, round: state.round });
   if (speaker2) {
     const ch2 = CHAR_BY_ID[speaker2.charId];
     const fav2 = FRUIT_BY_ID[ch2.favoriteFruit].name;
+    const tradePitch = `I'm chasing ${fav2} groves over here — ping the Trade Stall anytime! 🤝`;
     const replyText =
-      rng() < 0.5
-        ? `I'm chasing ${fav2} groves over here — ping the Trade Stall anytime! 🤝`
-        : pick(REPLIES.agree, rng);
-    lines.push({ charId: speaker2.charId, name: speaker2.name, text: replyText });
+      rng() < 0.5 && !avoid.has(tradePitch)
+        ? tradePitch
+        : pick(REPLIES.agree, rng, avoid);
+    lines.push({ charId: speaker2.charId, name: speaker2.name, text: replyText, round: state.round });
   }
   return lines;
+}
+
+/**
+ * Generates an accurate in-character trade confirmation naming ONLY the actual traded fruits (OMO-14).
+ */
+export function generateTradeBanter(ai, giveFruitId, wantFruitId) {
+  const giveName = FRUIT_BY_ID[giveFruitId]?.name || 'grove';
+  const wantName = FRUIT_BY_ID[wantFruitId]?.name || 'grove';
+  const ch = CHAR_BY_ID[ai.charId];
+  const isFav = ch && ch.favoriteFruit === giveFruitId;
+  const text = isFav
+    ? `Deal! Thrilled to add your ${giveName} grove in exchange for my ${wantName}! 🤝✨`
+    : `Fair swap! Enjoy my ${wantName} grove — I will put your ${giveName} grove to good use! 🤝🌿`;
+  return {
+    charId: ai.charId,
+    name: ai.name,
+    text,
+  };
 }
 
 /**
@@ -212,7 +242,7 @@ export function generateEmojiReply(state, emojiId) {
   // Special smart trade-match reaction when player clicks 🤝 Trade?
   if (emojiId === 'trade' && human && human.groves.length > 0) {
     for (const ai of ais) {
-      const wantFromHuman = human.groves.find((g) => yieldForFruit(ai.charId, g.fruitId) === 2);
+      const wantFromHuman = human.groves.find((g) => effectiveYieldForFruit(ai, g.fruitId) >= 2);
       if (wantFromHuman && ai.groves.length > 0) {
         const fruitName = FRUIT_BY_ID[wantFromHuman.fruitId].name;
         return {

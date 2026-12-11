@@ -5,11 +5,23 @@ import {
   EVENT_TEMPLATES,
   STRUCTURES,
   STRUCTURE_BY_ID,
+  FARM_STAND_TIERS,
   getCalendarSeason,
+  getStormUnit,
+  formatEventDescription,
   getSaplingCosts,
   yieldForFruit,
+  effectiveYieldForFruit,
+  calcHarvestIncome,
+  getEventExposure,
+  getOrchardSummary,
+  getFarmStandTier,
+  canFulfillStandOrder,
+  fulfillStandOrder,
+  getMatchStandings,
   createGame,
   applyPlayerAction,
+  evaluateTradeOffer,
   executeTrade,
   resolveRound,
   advanceToNextRound,
@@ -17,10 +29,12 @@ import {
   serializeState,
   deserializeState,
   getForecast,
+  getResolvingForecastEvent,
 } from './engine.js';
 import {
   PLAYER_EMOJIS,
   generateRoundBanter,
+  generateTradeBanter,
   generateEmojiReply,
   generateActionBanter,
 } from './banter.js';
@@ -40,10 +54,20 @@ import { WeatherVfx } from './vfx.js';
 const audio = new OrchardAudio();
 const vfx = new WeatherVfx(document.getElementById('weather-canvas'));
 
+const MODAL_IDS = [
+  'start-modal',
+  'trade-modal',
+  'inventory-modal',
+  'reel-modal',
+  'build-modal',
+  'trophy-modal',
+  'gameover-modal',
+];
+
 let state = null;
 let selectedCharId = 'early-bird';
-let selectedGiveId = null;
-let selectedWant = null; // { playerId, groveId }
+let selectedGiveFruitId = null;
+let selectedWantGroup = null; // { playerId, fruitId }
 let lastPlantedId = null;
 let activeTimers = [];
 let diceRafId = null;
@@ -51,6 +75,9 @@ let isRolling = false;
 let chatHistory = [];
 let lastEmojiSentAt = 0;
 let unlockedTrophies = loadUnlockedTrophies();
+let modalStack = []; // [{ id, opener }]
+let floatQueue = [];
+let floatDrainTimer = null;
 
 const DIE_GLYPHS = ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
 const FACE_ANGLES = {
@@ -90,11 +117,23 @@ function el(tag, className, text) {
   return node;
 }
 
+/** Queues center float notifications cleanly so Trophy and Cash notices never overlap (OMO-14). */
 function showFloat(text, { negative = false } = {}) {
-  const layer = $('float-layer');
-  const pop = el('div', `float-pop${negative ? ' neg' : ''}`, text);
-  layer.appendChild(pop);
-  window.setTimeout(() => pop.remove(), 1550);
+  floatQueue.push({ text, negative });
+  if (floatDrainTimer !== null) return;
+  const drain = () => {
+    const next = floatQueue.shift();
+    if (!next) {
+      floatDrainTimer = null;
+      return;
+    }
+    const layer = $('float-layer');
+    const pop = el('div', `float-pop${next.negative ? ' neg' : ''}`, next.text);
+    layer.appendChild(pop);
+    window.setTimeout(() => pop.remove(), 1550);
+    floatDrainTimer = window.setTimeout(drain, 420);
+  };
+  drain();
 }
 
 function triggerStageShake() {
@@ -103,6 +142,124 @@ function triggerStageShake() {
   void stage.offsetWidth;
   stage.classList.add('shake');
 }
+
+/* ============================================================================
+ * MODAL ACCESSIBILITY & FOCUS CONTAINMENT (OMO-01 / OMO-001 / RT-01 / RT-02)
+ * ========================================================================== */
+
+function getTopOpenModalId() {
+  for (let i = modalStack.length - 1; i >= 0; i--) {
+    const id = modalStack[i].id;
+    const node = $(id);
+    if (node && !node.classList.contains('hidden')) return id;
+  }
+  for (let i = MODAL_IDS.length - 1; i >= 0; i--) {
+    const node = $(MODAL_IDS[i]);
+    if (node && !node.classList.contains('hidden')) return MODAL_IDS[i];
+  }
+  return null;
+}
+
+function anyModalOpen() {
+  return getTopOpenModalId() !== null;
+}
+
+function getFocusableElements(container) {
+  if (!container) return [];
+  const selector = [
+    'button:not([disabled])',
+    'select:not([disabled])',
+    'input:not([disabled])',
+    'textarea:not([disabled])',
+    'a[href]',
+    '[tabindex]:not([tabindex="-1"])',
+  ].join(', ');
+  return [...container.querySelectorAll(selector)].filter((node) => {
+    if (node.closest('.hidden')) return false;
+    const style = window.getComputedStyle(node);
+    return style.display !== 'none' && style.visibility !== 'hidden';
+  });
+}
+
+function syncBackgroundInert() {
+  const open = anyModalOpen();
+  const shell = $('app-shell');
+  if (shell) {
+    shell.inert = open;
+    if (open) shell.setAttribute('aria-hidden', 'true');
+    else shell.removeAttribute('aria-hidden');
+  }
+}
+
+function openModal(modalId, opener = null) {
+  const backdrop = $(modalId);
+  if (!backdrop) return;
+  const trigger = opener || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  modalStack = modalStack.filter((m) => m.id !== modalId);
+  modalStack.push({ id: modalId, opener: trigger });
+  backdrop.classList.remove('hidden');
+  syncBackgroundInert();
+
+  const card = backdrop.querySelector('.modal-card') || backdrop;
+  const focusables = getFocusableElements(card);
+  const target = focusables[0] || card;
+  if (target && typeof target.focus === 'function') {
+    target.focus({ preventScroll: true });
+  }
+}
+
+function closeModal(modalId, { restoreFocus = true } = {}) {
+  const backdrop = $(modalId);
+  if (!backdrop) return;
+  const entry = modalStack.find((m) => m.id === modalId);
+  modalStack = modalStack.filter((m) => m.id !== modalId);
+  backdrop.classList.add('hidden');
+  syncBackgroundInert();
+
+  const nextTop = getTopOpenModalId();
+  if (nextTop) {
+    const card = $(nextTop).querySelector('.modal-card') || $(nextTop);
+    const focusables = getFocusableElements(card);
+    (focusables[0] || card)?.focus?.({ preventScroll: true });
+    return;
+  }
+
+  if (restoreFocus && entry?.opener && entry.opener.isConnected && !entry.opener.disabled) {
+    entry.opener.focus({ preventScroll: true });
+  }
+}
+
+function trapModalTab(e) {
+  const topId = getTopOpenModalId();
+  if (!topId) return;
+  const backdrop = $(topId);
+  const card = backdrop.querySelector('.modal-card') || backdrop;
+  const focusables = getFocusableElements(card);
+  if (focusables.length === 0) {
+    e.preventDefault();
+    card.focus({ preventScroll: true });
+    return;
+  }
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  const active = document.activeElement;
+  if (!card.contains(active)) {
+    e.preventDefault();
+    (e.shiftKey ? last : first).focus();
+    return;
+  }
+  if (e.shiftKey && active === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && active === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
+/* ============================================================================
+ * TROPHIES & PERSISTENCE
+ * ========================================================================== */
 
 function updateTrophyBadge() {
   $('btn-trophies').textContent = `🏆 ${unlockedTrophies.size}/${TROPHY_DEFS.length}`;
@@ -145,15 +302,13 @@ function refreshResumeButton() {
   }
 }
 
-function anyModalOpen() {
-  return ['start-modal', 'trade-modal', 'reel-modal', 'build-modal', 'trophy-modal', 'gameover-modal'].some(
-    (id) => !$(id).classList.contains('hidden'),
-  );
-}
+/* ============================================================================
+ * CHAT & EMOJI BANTER
+ * ========================================================================== */
 
-function postChatMessage({ charId, name, text, isHuman = false, toast = true }) {
-  const round = state ? state.round : 1;
-  chatHistory.unshift({ charId, name, text, isHuman, round });
+function postChatMessage({ charId, name, text, isHuman = false, toast = true, round = null }) {
+  const msgRound = round ?? (state ? state.round : 1);
+  chatHistory.unshift({ charId, name, text, isHuman, round: msgRound });
   if (chatHistory.length > 40) chatHistory.length = 40;
   renderChatList();
 
@@ -180,11 +335,12 @@ function postChatMessage({ charId, name, text, isHuman = false, toast = true }) 
 
 function queueBanterLines(lines, startDelayMs = 250) {
   const activeState = state;
+  const originRound = state ? state.round : 1;
   lines.forEach((line, idx) => {
     scheduleTimer(() => {
       if (state !== activeState) return;
       audio.playPop();
-      postChatMessage({ ...line, isHuman: false, toast: true });
+      postChatMessage({ ...line, round: line.round ?? originRound, isHuman: false, toast: true });
     }, startDelayMs + idx * 1350);
   });
 }
@@ -220,7 +376,7 @@ function renderEmojiBar() {
 }
 
 function handlePlayerEmoji(em) {
-  if (!state) return;
+  if (!state || anyModalOpen()) return;
   const now = Date.now();
   if (now - lastEmojiSentAt < 350) return;
   lastEmojiSentAt = now;
@@ -239,13 +395,18 @@ function handlePlayerEmoji(em) {
   const reply = generateEmojiReply(state, em.id);
   if (reply) {
     const activeState = state;
+    const originRound = state.round;
     scheduleTimer(() => {
       if (state !== activeState) return;
       audio.playPop();
-      postChatMessage({ ...reply, isHuman: false, toast: true });
+      postChatMessage({ ...reply, round: originRound, isHuman: false, toast: true });
     }, 650);
   }
 }
+
+/* ============================================================================
+ * WEATHER VFX, VIDEO & 3D DICE
+ * ========================================================================== */
 
 function applyWeatherTheme(eventId) {
   const fx = $('weather-fx');
@@ -304,7 +465,8 @@ function animate3DDiceRoll({ targetFace, bannerText, onLanded, onComplete }) {
   const startY = end.y - extraY + 85;
   const startZ = (Math.random() > 0.5 ? 1 : -1) * 260;
 
-  const durationMs = 1280;
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  const durationMs = reducedMotion ? 260 : 1280;
   const startTs = performance.now();
   isRolling = true;
   audio.playDiceRoll(durationMs);
@@ -316,8 +478,8 @@ function animate3DDiceRoll({ targetFace, bannerText, onLanded, onComplete }) {
     const ry = startY + (end.y - startY) * ease;
     const rz = startZ * (1 - ease);
 
-    const bounce = Math.abs(Math.sin(t * Math.PI * 3.5)) * Math.pow(1 - t, 1.45) * 92;
-    const driftX = Math.sin(t * Math.PI * 2.0) * (1 - ease) * 44;
+    const bounce = reducedMotion ? 0 : Math.abs(Math.sin(t * Math.PI * 3.5)) * Math.pow(1 - t, 1.45) * 92;
+    const driftX = reducedMotion ? 0 : Math.sin(t * Math.PI * 2.0) * (1 - ease) * 44;
     const scale = 1 + (bounce / 92) * 0.14;
 
     wrap.style.transform = `translate3d(${driftX.toFixed(1)}px, ${(-bounce).toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
@@ -346,11 +508,15 @@ function animate3DDiceRoll({ targetFace, bannerText, onLanded, onComplete }) {
       overlay.classList.remove('visible');
       isRolling = false;
       if (onComplete) onComplete();
-    }, 820);
+    }, reducedMotion ? 280 : 820);
   };
 
   diceRafId = window.requestAnimationFrame(step);
 }
+
+/* ============================================================================
+ * START / RESUME GAME
+ * ========================================================================== */
 
 function renderCharacterPicker() {
   const grid = $('char-grid');
@@ -391,8 +557,8 @@ function startNewGame() {
   lastPlantedId = null;
   chatHistory = [];
   $('banter-toast-stack').replaceChildren();
-  $('start-modal').classList.add('hidden');
-  $('gameover-modal').classList.add('hidden');
+  closeModal('start-modal', { restoreFocus: false });
+  closeModal('gameover-modal', { restoreFocus: false });
   $('dice-overlay').classList.remove('visible');
   $('event-banner').classList.remove('visible');
   $('event-video').pause();
@@ -410,7 +576,7 @@ function startNewGame() {
       lines.push({
         charId: secondAi.charId,
         name: secondAi.name,
-        text: `Good luck, everyone! I've got my eye on ${fav} saplings this season! 🌱✨`,
+        text: `Good luck, everyone! I've got my eye on ${fav} saplings this round! 🌱✨`,
       });
     }
     queueBanterLines(lines, 550);
@@ -425,61 +591,187 @@ function resumeSavedGame() {
   audio.unlock();
   audio.playPlant();
   state = restored;
-  if (state.phase === 'event') advanceToNextRound(state);
+
+  // Handle interrupted mid-turn save (OMO-13 / RT-12): finish pending resolution without double charge or rollback!
+  const pendingResolution = state.phase === 'action' && state.players[0]?.actedThisRound;
+  if (state.phase === 'event') {
+    advanceToNextRound(state);
+  }
+
   lastPlantedId = null;
   chatHistory = [];
   $('banter-toast-stack').replaceChildren();
-  $('start-modal').classList.add('hidden');
-  $('gameover-modal').classList.add('hidden');
+  closeModal('start-modal', { restoreFocus: false });
+  closeModal('gameover-modal', { restoreFocus: false });
   $('dice-overlay').classList.remove('visible');
   $('event-banner').classList.remove('visible');
   $('event-video').pause();
   applyWeatherTheme('calm');
+
+  if (pendingResolution) {
+    const outcome = resolveRound(state);
+    persistLiveGame();
+    presentEventOutcome(outcome);
+    showFloat(`💾 Resumed Round ${state.round} result!`);
+    return;
+  }
+
+  persistLiveGame();
   renderAll();
   showFloat(`💾 Welcome back to Round ${state.round}!`);
 }
+
+/* ============================================================================
+ * RENDERING: HUD, RISK STRIP, MEADOW, FARM STAND, ACTION DOCK, SIDEBAR
+ * ========================================================================== */
 
 function renderHud() {
   const human = state.players[0];
   const ch = CHAR_BY_ID[human.charId];
   const fav = FRUIT_BY_ID[ch.favoriteFruit].name;
   const dud = FRUIT_BY_ID[ch.dudFruit].name;
+  const favYield = effectiveYieldForFruit(human, ch.favoriteFruit);
   const season = getCalendarSeason(state.round);
+  const stormUnit = getStormUnit(state);
+  const ordinary = calcHarvestIncome(human).ordinaryOrchard;
 
   $('hud-avatar').src = `./assets/characters/${human.charId}.png`;
   $('hud-avatar').alt = ch.name;
-  $('hud-role').textContent = `${ch.name} · ★ ${fav} ($2) · ✕ ${dud} ($0)`;
+  $('hud-role').textContent = `${ch.name} · ★ ${fav} ($${favYield}${favYield > 2 ? ' w/ Press' : ''}) · ✕ ${dud} ($0)`;
 
   const stage = $('orchard-stage');
   stage.classList.remove('season-spring', 'season-summer', 'season-autumn', 'season-winter');
   stage.classList.add(`season-${season.id}`);
+  stage.dataset.season = season.name.toLowerCase();
 
   const seasonPill = $('hud-season');
   seasonPill.textContent = `${season.icon} ${season.name} · Y${season.year}`;
   seasonPill.title = `${season.name} (Year ${season.year}): ${season.bonus}`;
 
+  $('hud-round').textContent = `Round ${state.round}`;
+  $('hud-income').textContent = `+$${ordinary}/rd`;
+  $('hud-income').title = `Ordinary harvest income: $${ordinary}/round across ${human.groves.length} grove${human.groves.length === 1 ? '' : 's'}`;
+
   if (state.targets.endless) {
-    $('hud-round').textContent = `Round ${state.round}`;
     $('hud-bucks').textContent = `$${human.bucks} (Endless)`;
-    $('hud-groves').textContent = `${human.groves.length} Groves`;
+    $('hud-groves').textContent = `${human.groves.length} Groves ▾`;
   } else {
-    $('hud-round').textContent = `Round ${state.round}`;
     $('hud-bucks').textContent = `$${human.bucks} / $${state.targets.bucks}`;
-    $('hud-groves').textContent = `${human.groves.length} / ${state.targets.groves} Groves`;
+    $('hud-groves').textContent = `${human.groves.length} / ${state.targets.groves} Groves ▾`;
   }
 
   const forecast = getForecast(state);
   if (state.mode === 'classic') {
     $('hud-forecast').textContent = 'Classic Mode (Blind Events)';
   } else if (forecast.length > 0) {
-    const names = forecast.map((e) => `${e.icon} ${e.name}${e.num ? ` #${e.num}` : ''}`).join(' · ');
-    $('hud-forecast').textContent = `Forecast: ${names}`;
+    // Clearly distinguish the resolving round vs upcoming rounds (OMO-06 / OMO-010)
+    const offset = state.phase === 'event' ? 1 : 0;
+    const parts = forecast.map((e, idx) => {
+      const rNum = state.round + offset + idx;
+      const prefix = offset === 0 && idx === 0 ? `This rd (R${rNum})` : idx === 0 ? `Next (R${rNum})` : `R${rNum}`;
+      return `${prefix}: ${e.icon} ${e.name}${e.num ? ` #${e.num}` : ''}`;
+    });
+    $('hud-forecast').textContent = parts.join(' · ');
   } else {
-    $('hud-forecast').textContent = 'Forecast: Reshuffling';
+    $('hud-forecast').textContent = 'Forecast: Deck Reshuffling';
   }
 
+  $('insurance-badge').textContent = `🛡️ Orchard Insured This Round ($5 policy · Bank pays +$${stormUnit}/lost grove)`;
   $('insurance-dome').classList.toggle('active', Boolean(human.insured));
   updateTrophyBadge();
+}
+
+function renderTurnRiskStrip(preview = null) {
+  const strip = $('turn-risk-strip');
+  if (!state) {
+    strip.textContent = '';
+    return;
+  }
+  const human = state.players[0];
+  const ordinary = calcHarvestIncome(human).ordinaryOrchard;
+  const isRound1 = state.round === 1;
+  const tradeStatus = isRound1
+    ? 'Round 1: Plant your first grove to begin.'
+    : human.tradedThisRound
+      ? 'Free trade used this round · Pick 1 Main Action to roll Season Die.'
+      : 'Free Trade available before Main Action (Sapling / Build / Insure / Work rolls Season Die).';
+
+  strip.className = 'turn-risk-strip';
+  strip.replaceChildren();
+
+  if (state.mode === 'classic') {
+    strip.appendChild(el('span', '', `🎲 Classic Mode · Ordinary harvest: +$${ordinary}/rd · Events hidden until die roll.`));
+    strip.appendChild(el('span', 'turn-seq-note', tradeStatus));
+    return;
+  }
+
+  const resolvingEv = state.phase === 'action' ? getResolvingForecastEvent(state) : null;
+  if (!resolvingEv) {
+    strip.appendChild(el('span', '', `📜 Ordinary harvest: +$${ordinary}/rd · Next event reshuffling.`));
+    strip.appendChild(el('span', 'turn-seq-note', tradeStatus));
+    return;
+  }
+
+  if (resolvingEv.kind === 'disaster') {
+    const extraFruitId = preview?.fruitId || null;
+    const cashAfterPreview = preview?.cost ? Math.max(0, human.bucks - preview.cost) : human.bucks;
+    const exp = getEventExposure(state, human, resolvingEv, { extraFruitId, cashOverride: cashAfterPreview });
+    const nextIncome = ordinary + (extraFruitId ? effectiveYieldForFruit(human, extraFruitId) : 0);
+    const previewTag = extraFruitId ? `If planting ${FRUIT_BY_ID[extraFruitId].name}: ` : '';
+
+    if (exp.exposedCount > 0) {
+      strip.classList.add('hazard');
+      const capText = exp.cashCappedPenalty < exp.nominalPenalty
+        ? ` (capped at -$${exp.cashCappedPenalty} available cash)`
+        : '';
+      const scareText = exp.protectedByScarecrow ? ` · 🌾 1 saved by Scarecrow` : '';
+      const txt =
+        `⚠️ ${previewTag}This rd: ${resolvingEv.icon} ${resolvingEv.name} (roll #${exp.rollNum}) threatens ${exp.exposedCount} ${exp.fruitName} grove${exp.exposedCount > 1 ? 's' : ''}` +
+        ` ($${exp.incomeAtRisk}/rd income · -$${exp.nominalPenalty} penalty${capText}${scareText} · Insured pays +$${exp.insuredPayout})`;
+      strip.appendChild(el('span', '', txt));
+    } else if (exp.protectedByScarecrow > 0) {
+      strip.classList.add('safe');
+      strip.appendChild(
+        el(
+          'span',
+          '',
+          `🌾 ${previewTag}This rd: ${resolvingEv.icon} ${resolvingEv.name} (#${exp.rollNum}) — your 1 ${exp.fruitName} grove is auto-shielded by Scarecrow! (Next income: +$${nextIncome}/rd)`,
+        ),
+      );
+    } else {
+      strip.classList.add('safe');
+      strip.appendChild(
+        el(
+          'span',
+          '',
+          `✅ ${previewTag}This rd: ${resolvingEv.icon} ${resolvingEv.name} (#${exp.rollNum}) — 0 ${exp.fruitName} groves exposed (safe without insurance · +$${nextIncome}/rd).`,
+        ),
+      );
+    }
+  } else if (resolvingEv.id === 'sunny') {
+    strip.classList.add('boom');
+    const extraFruitId = preview?.fruitId || null;
+    const nextOrdinary = ordinary + (extraFruitId ? effectiveYieldForFruit(human, extraFruitId) : 0);
+    const previewTag = extraFruitId ? `If planting ${FRUIT_BY_ID[extraFruitId].name}: ` : '';
+    strip.appendChild(
+      el(
+        'span',
+        '',
+        `☀️ ${previewTag}This rd: Sunny Day! Doubles orchard harvest ($${nextOrdinary} → +$${nextOrdinary * 2}; Extra Work stays +$5). No storm risk.`,
+      ),
+    );
+  } else {
+    strip.classList.add('boom');
+    strip.appendChild(
+      el(
+        'span',
+        '',
+        `💰 This rd: Rags to Riches! Roll 4–6 for +$10 windfall (1–3 for +$4) + $${ordinary} harvest. No storm risk.`,
+      ),
+    );
+  }
+
+  strip.appendChild(el('span', 'turn-seq-note', tradeStatus));
 }
 
 function renderStructuresYard() {
@@ -500,6 +792,80 @@ function renderStructuresYard() {
   }
 }
 
+/** Endless-mode Roadside Farm Stand by the fence (Wave 3 / OMO-15). */
+function renderFarmStand() {
+  const box = $('farm-stand-widget');
+  if (!state || !state.targets.endless || !state.farmStand?.currentOrder) {
+    box.classList.add('hidden');
+    box.replaceChildren();
+    return;
+  }
+  box.classList.remove('hidden');
+  box.replaceChildren();
+
+  const human = state.players[0];
+  const stand = state.farmStand;
+  const tier = getFarmStandTier(stand.completedOrders);
+  const nextTier = FARM_STAND_TIERS.find((t) => t.tier === tier.tier + 1);
+  const order = stand.currentOrder;
+  const ready = canFulfillStandOrder(state, human) && !isRolling;
+
+  const head = el('div', 'farm-stand-head');
+  head.appendChild(el('span', '', `${tier.icon} ${tier.name}`));
+  head.appendChild(el('span', 'farm-stand-tier', `★ ${stand.stars} · T${tier.tier}/4`));
+  box.appendChild(head);
+
+  box.appendChild(
+    el(
+      'div',
+      'farm-stand-order',
+      `${order.customerIcon} ${order.customerName}: "${order.blurb}"`,
+    ),
+  );
+
+  const reqs = el('div', 'farm-stand-reqs');
+  for (const it of order.items) {
+    const owned = human.groves.filter((g) => g.fruitId === it.fruitId).length;
+    const met = owned >= it.count;
+    const fName = FRUIT_BY_ID[it.fruitId].name;
+    reqs.appendChild(el('span', `stand-req-pill${met ? ' met' : ''}`, `${met ? '✓ ' : ''}${fName} ${owned}/${it.count}`));
+  }
+  box.appendChild(reqs);
+
+  const foot = el('div', 'farm-stand-actions');
+  const upgradeHint = nextTier
+    ? `${nextTier.minOrders - stand.completedOrders} more for ${nextTier.icon}`
+    : 'Max Village Tier!';
+  foot.appendChild(el('span', 'turn-seq-note', upgradeHint));
+
+  const btn = el(
+    'button',
+    ready ? 'btn primary' : 'btn',
+    stand.deliveredThisRound ? 'Delivered ✓' : `🧺 Deliver (+$${order.rewardBucks})`,
+  );
+  btn.type = 'button';
+  btn.disabled = !ready;
+  btn.title = 'Free Endless bonus action (1/round): keeps all your groves planted!';
+  btn.addEventListener('click', () => {
+    if (anyModalOpen() || isRolling) return;
+    const res = fulfillStandOrder(state);
+    if (!res.ok) {
+      showFloat(res.reason, { negative: true });
+      return;
+    }
+    audio.playTrade();
+    showFloat(`🧺 Stand Order: +$${res.rewardBucks}!`);
+    if (res.upgraded) {
+      audio.playWin();
+      showFloat(`${res.upgraded.icon} Stand Upgraded: ${res.upgraded.name}!`);
+    }
+    persistLiveGame();
+    renderAll();
+  });
+  foot.appendChild(btn);
+  box.appendChild(foot);
+}
+
 function renderOrchardPlots() {
   const human = state.players[0];
   const layer = $('plots-layer');
@@ -518,17 +884,19 @@ function renderOrchardPlots() {
     }
   }
 
-  const hasCider = (human.structures || []).includes('cider-press');
+  const resolvingEv = state.mode === 'living' && state.phase === 'action' ? getResolvingForecastEvent(state) : null;
+  const threatenedFruit = resolvingEv && resolvingEv.kind === 'disaster' ? resolvingEv.fruit : null;
 
   const cols = 4;
   for (let slot = 0; slot < plotCount; slot++) {
     const rowIdx = Math.floor(slot / cols);
     const grove = slotMap.get(slot);
-    const plot = el('div', `farm-plot row-${rowIdx}${grove ? ' planted' : ''}`);
+    const isThreatened = Boolean(grove && threatenedFruit && grove.fruitId === threatenedFruit);
+    const plot = el('div', `farm-plot row-${rowIdx}${grove ? ' planted' : ''}${isThreatened ? ' threatened' : ''}`);
     if (grove) {
       const fruit = FRUIT_BY_ID[grove.fruitId];
-      const y = yieldForFruit(human.charId, grove.fruitId);
-      const effectiveY = y === 2 && hasCider ? 3 : y;
+      const baseY = yieldForFruit(human.charId, grove.fruitId);
+      const effectiveY = effectiveYieldForFruit(human, grove.fruitId);
       const img = document.createElement('img');
       img.src = `./assets/trees/${grove.fruitId}.png`;
       img.alt = `${fruit.name} tree`;
@@ -536,20 +904,29 @@ function renderOrchardPlots() {
       img.style.animationDelay = `${(slot % 4) * 0.45}s`;
       plot.appendChild(img);
 
-      const tagClass = y === 2 ? 'tree-tag fav' : y === 0 ? 'tree-tag dud' : 'tree-tag';
+      const tagClass = baseY === 2 ? 'tree-tag fav' : baseY === 0 ? 'tree-tag dud' : 'tree-tag';
+      const warn = isThreatened ? '⚠️ ' : '';
       const label =
-        y === 2
-          ? `#${fruit.num} ${fruit.name} ★$${effectiveY}`
-          : y === 0
-            ? `#${fruit.num} ${fruit.name} $0`
-            : `#${fruit.num} ${fruit.name} $1`;
+        baseY === 2
+          ? `${warn}#${fruit.num} ${fruit.name} ★$${effectiveY}`
+          : baseY === 0
+            ? `${warn}#${fruit.num} ${fruit.name} $0`
+            : `${warn}#${fruit.num} ${fruit.name} $1`;
       plot.appendChild(el('span', tagClass, label));
     }
     plot.appendChild(el('div', 'plot-soil'));
     layer.appendChild(plot);
   }
+
   if (extraCount > 0) {
-    layer.appendChild(el('div', 'extra-groves-pill', `+${extraCount} more grove${extraCount > 1 ? 's' : ''} in valley`));
+    const moreBtn = el(
+      'button',
+      'extra-groves-pill',
+      `+${extraCount} more grove${extraCount > 1 ? 's' : ''} in valley (Inspect all ${human.groves.length})`,
+    );
+    moreBtn.type = 'button';
+    moreBtn.addEventListener('click', (e) => openInventoryModal(e.currentTarget));
+    layer.appendChild(moreBtn);
   }
 }
 
@@ -560,15 +937,15 @@ function renderActionDock() {
   const costs = getSaplingCosts(state);
   const season = getCalendarSeason(state.round);
   const ownedStructs = human.structures || [];
-  const stageEl = $('orchard-stage');
-  if (stageEl) stageEl.dataset.season = season.name.toLowerCase();
+
+  renderTurnRiskStrip();
 
   $('nursery-label').textContent =
     state.mode === 'classic'
       ? 'Classic Manual Mode — Buy Top Orchard Card ($5) to Roll Season Die'
       : isRound1
         ? 'Round 1: Pick Your First Sapling ($5) — Planting Rolls the 3D Season Die!'
-        : `${season.icon} ${season.name}: ${season.bonus} · Pick 1 Action to Roll Season Die`;
+        : `${season.icon} ${season.name}: ${season.bonus} · Pick 1 Main Action to Roll Season Die`;
 
   const nurseryEl = $('nursery-group');
   nurseryEl.replaceChildren();
@@ -576,8 +953,9 @@ function renderActionDock() {
   if (state.mode === 'living') {
     state.nursery.forEach((card, idx) => {
       const fruit = FRUIT_BY_ID[card.fruitId];
-      const y = yieldForFruit(human.charId, card.fruitId);
-      const cardClass = y === 2 ? 'sapling-card fav-card' : y === 0 ? 'sapling-card dud-card' : 'sapling-card';
+      const baseY = yieldForFruit(human.charId, card.fruitId);
+      const effY = effectiveYieldForFruit(human, card.fruitId);
+      const cardClass = baseY === 2 ? 'sapling-card fav-card' : baseY === 0 ? 'sapling-card dud-card' : 'sapling-card';
       const btn = el('button', cardClass);
       btn.type = 'button';
       btn.disabled = !canAct || human.bucks < costs.nursery;
@@ -589,10 +967,19 @@ function renderActionDock() {
 
       const meta = el('div', 'sapling-meta');
       meta.appendChild(el('span', 'sapling-name', `#${fruit.num} ${fruit.name} ($${costs.nursery})`));
-      const yText = y === 2 ? '★ Favorite (+$2/rd)' : y === 0 ? '✕ Dud ($0 — trade!)' : '+$1/rd';
-      meta.appendChild(el('span', `sapling-yield${y === 2 ? ' fav' : y === 0 ? ' dud' : ''}`, yText));
+      const yText =
+        baseY === 2
+          ? `★ Favorite (+$${effY}/rd${effY > 2 ? ' w/ Press' : ''})`
+          : baseY === 0
+            ? '✕ Dud ($0 — trade!)'
+            : '+$1/rd';
+      meta.appendChild(el('span', `sapling-yield${baseY === 2 ? ' fav' : baseY === 0 ? ' dud' : ''}`, yText));
       btn.appendChild(meta);
 
+      btn.addEventListener('mouseenter', () => renderTurnRiskStrip({ fruitId: card.fruitId, cost: costs.nursery }));
+      btn.addEventListener('focus', () => renderTurnRiskStrip({ fruitId: card.fruitId, cost: costs.nursery }));
+      btn.addEventListener('mouseleave', () => renderTurnRiskStrip());
+      btn.addEventListener('blur', () => renderTurnRiskStrip());
       btn.addEventListener('click', () => handleHumanAction({ type: 'buy_nursery', nurseryIndex: idx }));
       nurseryEl.appendChild(btn);
     });
@@ -609,15 +996,21 @@ function renderActionDock() {
   $('btn-mystery').disabled = !canAct || human.bucks < costs.mystery;
   $('btn-build').textContent = `🏡 Build (${ownedStructs.length}/3)`;
   $('btn-build').disabled = !canAct || !canBuildAny;
+  $('btn-insure').textContent = `🛡️ Buy Insurance ($5 · pays +$${getStormUnit(state)}/hit)`;
   $('btn-insure').disabled = !canAct || isRound1 || human.bucks < 5;
   $('btn-work').disabled = !canAct || isRound1;
+  $('btn-trade').textContent = human.tradedThisRound ? '🤝 Traded ✓' : '🤝 Trade Stall (Free)';
   $('btn-trade').disabled = !canAct || isRound1 || human.tradedThisRound || human.groves.length === 0 || !rivalsHaveGroves;
 }
 
 function renderRivalsAndLog() {
+  $('sidebar-farmers-title').textContent = state.targets.endless
+    ? 'Valley Farmers (Endless Valley Growth)'
+    : 'Valley Farmers (Race to Top Orchard)';
+
   const list = $('rival-list');
   list.replaceChildren();
-  const maxBucks = Math.max(1, ...state.players.map((p) => p.bucks));
+  const maxGroves = Math.max(1, ...state.players.map((p) => p.groves.length));
   for (const p of state.players) {
     const card = el('div', `rival-card${p.isHuman ? ' human' : ''}`);
     const img = document.createElement('img');
@@ -628,13 +1021,17 @@ function renderRivalsAndLog() {
     const body = el('div');
     const top = el('div', 'rival-top');
     const sIcons = (p.structures || []).map((id) => STRUCTURE_BY_ID[id]?.icon || '').join('');
+    const ordIncome = calcHarvestIncome(p).ordinaryOrchard;
     top.appendChild(el('span', '', `${p.name}${p.isHuman ? ' (You)' : ''}${p.insured ? ' 🛡️' : ''}${sIcons ? ` ${sIcons}` : ''}`));
     top.appendChild(el('span', '', `$${p.bucks} · ${p.groves.length}🌳`));
     body.appendChild(top);
-    body.appendChild(el('div', 'rival-sub', p.lastAction));
+    const subText = state.targets.endless
+      ? `+$${ordIncome}/rd · ${p.lastAction}`
+      : p.lastAction;
+    body.appendChild(el('div', 'rival-sub', subText));
 
     const pct = state.targets.endless
-      ? Math.min(100, Math.round((p.bucks / maxBucks) * 100))
+      ? Math.min(100, Math.round((p.groves.length / maxGroves) * 100))
       : Math.min(
           100,
           Math.round(
@@ -653,7 +1050,7 @@ function renderRivalsAndLog() {
 
   const logList = $('log-list');
   logList.replaceChildren();
-  for (const entry of state.log.slice(0, 24)) {
+  for (const entry of state.log.slice(0, 30)) {
     logList.appendChild(el('li', '', `R${entry.round}: ${entry.text}`));
   }
   renderChatList();
@@ -662,13 +1059,36 @@ function renderRivalsAndLog() {
 function renderAll() {
   renderHud();
   renderStructuresYard();
+  renderFarmStand();
   renderOrchardPlots();
   renderActionDock();
   renderRivalsAndLog();
 }
 
-function openBuildModal() {
-  if (!state) return;
+/* ============================================================================
+ * MODALS: BUILD WORKSHOP, TROPHIES, FULL INVENTORY, TRADE STALL, REEL, GAMEOVER
+ * ========================================================================== */
+
+function structurePaybackNote(s, human) {
+  const ch = CHAR_BY_ID[human.charId];
+  if (s.id === 'cider-press') {
+    const favCount = human.groves.filter((g) => g.fruitId === ch.favoriteFruit).length;
+    if (favCount === 0) return `Currently +$0/rd (0 ${FRUIT_BY_ID[ch.favoriteFruit].name} groves yet) — best with 3+ favorites.`;
+    const rds = Math.ceil(s.cost / favCount);
+    return `Right now: +$${favCount}/rd (+$${favCount * 2} on Sunny Day) · ~${rds} rounds base payback.`;
+  }
+  if (s.id === 'weather-vane') {
+    return '3-round forecast + $1 every time you dodge a storm (~5/6 storm rounds).';
+  }
+  if (s.id === 'scarecrow') {
+    const unit = getStormUnit(state);
+    return `Saves 1 matching grove & $${unit} storm penalty on every direct hit automatically.`;
+  }
+  return '';
+}
+
+function openBuildModal(opener = null) {
+  if (!state || isRolling) return;
   audio.playClick();
   const human = state.players[0];
   const owned = human.structures || [];
@@ -684,6 +1104,7 @@ function openBuildModal() {
     card.appendChild(img);
     card.appendChild(el('strong', '', `${s.icon} ${s.name}`));
     card.appendChild(el('p', '', s.desc));
+    card.appendChild(el('div', 'struct-payback', structurePaybackNote(s, human)));
 
     const btn = el(
       'button',
@@ -691,19 +1112,19 @@ function openBuildModal() {
       isOwned ? 'Built ✓' : `Build for $${s.cost}`,
     );
     btn.type = 'button';
-    btn.disabled = isOwned || human.bucks < s.cost || state.phase !== 'action' || isRolling;
+    btn.disabled = isOwned || human.bucks < s.cost || state.phase !== 'action' || isRolling || human.actedThisRound;
     btn.addEventListener('click', () => {
-      $('build-modal').classList.add('hidden');
+      closeModal('build-modal', { restoreFocus: false });
       handleHumanAction({ type: 'buy_structure', structureId: s.id });
     });
     card.appendChild(btn);
     grid.appendChild(card);
   }
 
-  $('build-modal').classList.remove('hidden');
+  openModal('build-modal', opener);
 }
 
-function openTrophyModal() {
+function openTrophyModal(opener = null) {
   audio.playClick();
   const grid = $('trophy-grid');
   grid.replaceChildren();
@@ -717,12 +1138,274 @@ function openTrophyModal() {
     card.appendChild(body);
     grid.appendChild(card);
   }
-  $('trophy-modal').classList.remove('hidden');
+  openModal('trophy-modal', opener);
 }
 
-function handleHumanAction(action) {
-  if (!state || state.phase !== 'action' || isRolling) return;
+function openInventoryModal(opener = null) {
+  if (!state) return;
+  audio.playClick();
   const human = state.players[0];
+  const resolvingEv = state.mode === 'living' ? getResolvingForecastEvent(state) : null;
+  const summary = getOrchardSummary(human, state, resolvingEv);
+
+  const pressNote = summary.ciderBonus > 0 ? ` ($${summary.baseIncome} base + $${summary.ciderBonus} Cider Press)` : '';
+  $('inventory-summary-line').textContent =
+    `${human.name} owns ${summary.totalGroves} grove${summary.totalGroves === 1 ? '' : 's'} producing $${summary.ordinaryIncome}/round${pressNote}.`;
+
+  const grid = $('inventory-grid');
+  grid.replaceChildren();
+  for (const row of summary.rows) {
+    const cls = [
+      'inventory-row',
+      row.isFavorite ? 'fav' : row.isDud ? 'dud' : '',
+      row.isThreatened ? 'threatened' : '',
+    ].filter(Boolean).join(' ');
+    const card = el('div', cls);
+
+    const left = el('div', 'inventory-row-left');
+    const img = document.createElement('img');
+    img.src = `./assets/trees/${row.fruitId}.png`;
+    img.alt = row.name;
+    left.appendChild(img);
+    const meta = el('div');
+    const roleTag = row.isFavorite ? ' ★ Favorite' : row.isDud ? ' ✕ Dud' : '';
+    const warnTag = row.isThreatened ? ' ⚠️ Storm risk' : '';
+    meta.appendChild(el('strong', '', `#${row.num} ${row.name}${roleTag}${warnTag}`));
+    meta.appendChild(el('div', 'rival-sub', `$${row.unitYield}/grove · ${row.count} owned`));
+    left.appendChild(meta);
+    card.appendChild(left);
+
+    card.appendChild(el('strong', '', `+$${row.subtotal}/rd`));
+    grid.appendChild(card);
+  }
+
+  const exp = summary.exposure;
+  if (exp && exp.isHazard) {
+    const capText = exp.cashCappedPenalty < exp.nominalPenalty
+      ? ` (capped at $${exp.cashCappedPenalty} available cash)`
+      : '';
+    $('inventory-exposure-note').textContent =
+      exp.exposedCount > 0
+        ? `This round (${resolvingEv.name} #${exp.rollNum}): ${exp.exposedCount} ${exp.fruitName} grove(s) exposed · -$${exp.nominalPenalty} penalty${capText}${exp.protectedByScarecrow ? ' · 1 saved by Scarecrow' : ''}.`
+        : `This round (${resolvingEv.name} #${exp.rollNum}): 0 exposed ${exp.fruitName} groves.`;
+  } else {
+    $('inventory-exposure-note').textContent =
+      resolvingEv
+        ? `This round: ${resolvingEv.icon} ${resolvingEv.name} — no storm exposure.`
+        : 'All groves shown above count toward your harvest and trades (even beyond the 16 visible meadow plots).';
+  }
+
+  openModal('inventory-modal', opener);
+}
+
+/**
+ * Grouped Trade Stall (OMO-07 / OMO-006 / OMO-007 / RT-08 / RT-09):
+ * - Groups identical fruits per farmer with ×N badges
+ * - Uses effective yields (Cider Press $3) on both sides
+ * - Sorts mutually beneficial / accepted swaps first with ★ Deal badges
+ * - Keeps Dual Payoff Preview + Close/Propose Swap pinned & reachable at all screen sizes
+ */
+function openTradeModal(opener = null) {
+  if (!state || isRolling) return;
+  audio.playClick();
+  selectedGiveFruitId = null;
+  selectedWantGroup = null;
+  $('trade-feedback').textContent = '';
+  renderTradeLists();
+  openModal('trade-modal', opener);
+  $('trade-give-list').scrollTop = 0;
+  $('trade-want-list').scrollTop = 0;
+}
+
+function getGroupedGroves(player) {
+  const map = new Map();
+  for (const g of player.groves) {
+    if (!map.has(g.fruitId)) {
+      map.set(g.fruitId, { fruitId: g.fruitId, count: 0, sampleGroveId: g.id });
+    }
+    map.get(g.fruitId).count += 1;
+  }
+  return [...map.values()];
+}
+
+function renderTradeLists() {
+  const human = state.players[0];
+  const giveGroups = getGroupedGroves(human);
+  // Sort player's groves so $0 Duds appear first, then neutrals, then favorites
+  giveGroups.sort(
+    (a, b) =>
+      effectiveYieldForFruit(human, a.fruitId) - effectiveYieldForFruit(human, b.fruitId) ||
+      FRUIT_BY_ID[a.fruitId].num - FRUIT_BY_ID[b.fruitId].num,
+  );
+
+  if (selectedGiveFruitId && !giveGroups.some((g) => g.fruitId === selectedGiveFruitId)) {
+    selectedGiveFruitId = null;
+  }
+
+  const giveEl = $('trade-give-list');
+  giveEl.replaceChildren();
+  for (const grp of giveGroups) {
+    const f = FRUIT_BY_ID[grp.fruitId];
+    const effY = effectiveYieldForFruit(human, grp.fruitId);
+    const chip = el('button', `trade-chip${selectedGiveFruitId === grp.fruitId ? ' selected' : ''}`);
+    chip.type = 'button';
+
+    const left = el('span', 'trade-chip-left');
+    const img = document.createElement('img');
+    img.src = `./assets/trees/${grp.fruitId}.png`;
+    img.alt = f.name;
+    left.appendChild(img);
+    left.appendChild(el('span', '', `#${f.num} ${f.name} ($${effY}/rd)`));
+    chip.appendChild(left);
+    chip.appendChild(el('span', 'trade-count-badge', `×${grp.count}`));
+
+    chip.addEventListener('click', () => {
+      audio.playClick();
+      selectedGiveFruitId = grp.fruitId;
+      $('trade-feedback').textContent = '';
+      renderTradeLists();
+    });
+    giveEl.appendChild(chip);
+  }
+
+  const giveSample = selectedGiveFruitId ? giveGroups.find((g) => g.fruitId === selectedGiveFruitId) : null;
+  const wantItems = [];
+  for (const ai of state.players.slice(1)) {
+    for (const grp of getGroupedGroves(ai)) {
+      const preview = giveSample
+        ? evaluateTradeOffer(state, human, ai, giveSample.sampleGroveId, grp.sampleGroveId)
+        : null;
+      wantItems.push({
+        ai,
+        ...grp,
+        yForYou: effectiveYieldForFruit(human, grp.fruitId),
+        yForAi: effectiveYieldForFruit(ai, grp.fruitId),
+        preview,
+      });
+    }
+  }
+
+  // Surface mutually beneficial / accepted swaps first when player has picked a grove to give
+  wantItems.sort((a, b) => {
+    const aOk = a.preview?.ok ? 1 : 0;
+    const bOk = b.preview?.ok ? 1 : 0;
+    if (aOk !== bOk) return bOk - aOk;
+    const aGain = a.preview ? a.preview.humanDelta : a.yForYou;
+    const bGain = b.preview ? b.preview.humanDelta : b.yForYou;
+    if (aGain !== bGain) return bGain - aGain;
+    return a.ai.name.localeCompare(b.ai.name) || FRUIT_BY_ID[a.fruitId].num - FRUIT_BY_ID[b.fruitId].num;
+  });
+
+  const wantEl = $('trade-want-list');
+  wantEl.replaceChildren();
+  for (const item of wantItems) {
+    const f = FRUIT_BY_ID[item.fruitId];
+    const isSel =
+      selectedWantGroup &&
+      selectedWantGroup.playerId === item.ai.id &&
+      selectedWantGroup.fruitId === item.fruitId;
+    const isGoodDeal = Boolean(item.preview?.ok && (item.preview.humanDelta > 0 || item.preview.humanRiskDelta < 0));
+    const chip = el('button', `trade-chip${isSel ? ' selected' : ''}${isGoodDeal ? ' good-deal' : ''}`);
+    chip.type = 'button';
+
+    const left = el('span', 'trade-chip-left');
+    const img = document.createElement('img');
+    img.src = `./assets/trees/${item.fruitId}.png`;
+    img.alt = f.name;
+    left.appendChild(img);
+    left.appendChild(el('span', '', `${item.ai.name}: #${f.num} ${f.name} ($${item.yForYou} for you)`));
+    chip.appendChild(left);
+
+    const right = el('span', 'trade-chip-right');
+    if (item.preview?.ok) {
+      right.appendChild(el('span', 'trade-deal-badge', item.preview.humanDelta > 0 ? `★ +$${item.preview.humanDelta}/rd` : '✓ Accepts'));
+    }
+    right.appendChild(el('span', 'trade-count-badge', `×${item.count}`));
+    chip.appendChild(right);
+
+    chip.addEventListener('click', () => {
+      audio.playClick();
+      selectedWantGroup = { playerId: item.ai.id, fruitId: item.fruitId };
+      $('trade-feedback').textContent = '';
+      renderTradeLists();
+    });
+    wantEl.appendChild(chip);
+  }
+
+  // Update pinned Dual Payoff & Exposure Summary + Propose Swap button state
+  const summaryEl = $('trade-summary');
+  const confirmBtn = $('btn-confirm-trade');
+  summaryEl.className = 'trade-summary';
+
+  if (!giveSample || !selectedWantGroup) {
+    summaryEl.textContent = 'Pick 1 of your groves (left) and 1 rival grove (right) to preview both farmers\' income and storm-risk changes.';
+    confirmBtn.disabled = true;
+    return;
+  }
+
+  const ai = state.players.find((p) => p.id === selectedWantGroup.playerId);
+  const wantSample = ai ? getGroupedGroves(ai).find((g) => g.fruitId === selectedWantGroup.fruitId) : null;
+  if (!ai || !wantSample) {
+    confirmBtn.disabled = true;
+    return;
+  }
+
+  const v = evaluateTradeOffer(state, human, ai, giveSample.sampleGroveId, wantSample.sampleGroveId);
+  const fmtDelta = (d) => (d > 0 ? `+$${d}/rd` : d < 0 ? `-$${Math.abs(d)}/rd` : '$0/rd');
+  const riskTxt = (r) => (r < 0 ? ' · 🛡️ -1 storm risk' : r > 0 ? ' · ⚠️ +1 storm risk' : '');
+  const sameFruit = giveSample.fruitId === wantSample.fruitId;
+
+  summaryEl.classList.add(v.ok ? 'accepted' : 'declined');
+  summaryEl.textContent =
+    `You: Give ${v.giveName} ($${v.humanGiveYield}) → Get ${v.wantName} ($${v.humanWantYield}) [${fmtDelta(v.humanDelta)}${riskTxt(v.humanRiskDelta)}] · ` +
+    `${ai.name}: Gets ${v.giveName} ($${v.aiGain}) / Gives ${v.wantName} ($${v.aiLoss}) [${fmtDelta(v.aiDelta)}${riskTxt(v.aiRiskDelta)}] — ` +
+    (v.ok ? `Likely accepts: ${v.acceptReason}` : v.reason);
+
+  confirmBtn.disabled = sameFruit;
+}
+
+function openWeatherReel(opener = null) {
+  audio.unlock();
+  audio.playClick();
+  const grid = $('reel-grid');
+  grid.replaceChildren();
+
+  const selectEvent = (ev) => {
+    setVideoSource($('reel-video'), ev.id);
+    const desc = state ? formatEventDescription(ev, state) : ev.desc;
+    $('reel-caption').textContent = `${ev.icon} ${ev.name} — ${desc}`;
+    applyWeatherTheme(ev.id);
+    audio.playEventSound(ev.id);
+    grid.querySelectorAll('.reel-btn').forEach((b) => b.classList.toggle('active', b.dataset.ev === ev.id));
+  };
+
+  for (const ev of EVENT_TEMPLATES) {
+    const btn = el('button', 'reel-btn');
+    btn.type = 'button';
+    btn.dataset.ev = ev.id;
+    const img = document.createElement('img');
+    img.src = `./assets/events/${ev.id}.jpg`;
+    img.alt = ev.name;
+    btn.appendChild(img);
+    btn.appendChild(el('span', '', `${ev.icon} ${ev.name}`));
+    btn.addEventListener('click', () => selectEvent(ev));
+    grid.appendChild(btn);
+  }
+
+  openModal('reel-modal', opener);
+  selectEvent(EVENT_TEMPLATES[2]);
+}
+
+/* ============================================================================
+ * TURN RESOLUTION & OUTCOME PRESENTATION
+ * ========================================================================== */
+
+function handleHumanAction(action) {
+  // Hard guard against hidden/background activation while any modal is open (OMO-01 / OMO-001)
+  if (!state || state.phase !== 'action' || isRolling || anyModalOpen()) return;
+  const human = state.players[0];
+  if (human.actedThisRound) return;
+
   const wasInsuredBefore = human.insured;
   const beforeIds = new Set(human.groves.map((g) => g.id));
 
@@ -732,6 +1415,9 @@ function handleHumanAction(action) {
     showFloat(err.message, { negative: true });
     return;
   }
+
+  // Persist immediately once action/mystery card commits so page reload cannot undo or free-peek (OMO-13)
+  persistLiveGame();
 
   const humanInsured = human.insured || wasInsuredBefore;
 
@@ -747,7 +1433,7 @@ function handleHumanAction(action) {
     if (cheer) postChatMessage({ ...cheer, isHuman: false, toast: true });
   } else if (action.type === 'buy_insurance') {
     audio.playShield();
-    showFloat('🛡️ Orchard Insured!');
+    showFloat(`🛡️ Insured (+$${getStormUnit(state)}/lost grove)!`);
     const line = generateActionBanter(state, 'buy_insurance');
     if (line) postChatMessage({ ...line, isHuman: false, toast: true });
   } else if (action.type === 'extra_work') {
@@ -763,6 +1449,7 @@ function handleHumanAction(action) {
   scheduleTimer(() => {
     if (state !== activeState) return;
     const outcome = resolveRound(state);
+    persistLiveGame();
     const { event, results } = outcome;
     const humanRes = results[0];
     const isHit = event.kind === 'disaster' && humanRes.roll === event.num;
@@ -782,12 +1469,15 @@ function handleHumanAction(action) {
         audio.playDiceResult({ isHit, isBoom, isInsured: humanInsured });
         audio.playEventSound(event.id);
 
-        if (isHit && !humanInsured) {
+        if (isHit && !humanInsured && humanRes.lostCount > 0) {
           triggerStageShake();
           return { text: `${DIE_GLYPHS[face]} Rolled ${face} — DIRECT STORM HIT!`, tone: 'hit' };
         }
-        if (isHit && humanInsured) {
-          return { text: `${DIE_GLYPHS[face]} Rolled ${face} — 🛡️ INSURED PAYOUT!`, tone: 'boom' };
+        if (isHit && humanRes.savedByScarecrow > 0 && humanRes.lostCount === 0) {
+          return { text: `${DIE_GLYPHS[face]} Rolled ${face} — 🌾 SCARECROW SAVED IT!`, tone: 'safe' };
+        }
+        if (isHit && humanInsured && humanRes.lostCount > 0) {
+          return { text: `${DIE_GLYPHS[face]} Rolled ${face} — 🛡️ INSURED PAYOUT (+$${humanRes.eventDelta})!`, tone: 'boom' };
         }
         if (event.id === 'riches') {
           return {
@@ -817,9 +1507,18 @@ function presentEventOutcome(outcome) {
 
   $('event-title').textContent = `${event.icon} Round ${state.round}: ${event.name}${event.num ? ` (Hit on #${event.num})` : ''}`;
   $('die-face').textContent = `${DIE_GLYPHS[humanRes.roll]} ${humanRes.roll}`;
+  const activeDesc = formatEventDescription(event, state);
   $('event-desc').textContent = milestone
-    ? `🌾 Year ${milestone.year} Harvest Festival! Valley Leader: ${milestone.leaderName} (${milestone.leaderGroves} groves, $${milestone.leaderBucks}). ${event.desc}`
-    : event.desc;
+    ? `🌾 10-Round Valley Fair #${milestone.fairNumber}! Leader: ${milestone.leaderName} (${milestone.leaderGroves} groves, $${milestone.leaderBucks}). ${activeDesc}`
+    : activeDesc;
+
+  const receiptEl = $('event-receipt');
+  if (humanRes.receiptLine) {
+    receiptEl.textContent = `Your Round ${state.round} Receipt: ${humanRes.receiptLine}`;
+    receiptEl.className = `event-receipt${humanRes.totalDelta < 0 ? ' negative' : ''}`;
+  } else {
+    receiptEl.className = 'event-receipt hidden';
+  }
 
   const rows = $('event-rows');
   rows.replaceChildren();
@@ -840,14 +1539,15 @@ function presentEventOutcome(outcome) {
   persistLiveGame();
   renderAll();
 
-  const banterLines = generateRoundBanter(state, outcome);
+  const recentTexts = chatHistory.slice(0, 6).map((m) => m.text);
+  const banterLines = generateRoundBanter(state, outcome, recentTexts);
   if (banterLines.length > 0) {
     queueBanterLines(banterLines, 420);
   }
 
   if (milestone) {
     audio.playWin();
-    showFloat(`🌾 Year ${milestone.year} Harvest Festival!`);
+    showFloat(`🌾 10-Round Valley Fair #${milestone.fairNumber}!`);
   }
 
   if (winnerId) {
@@ -862,116 +1562,77 @@ function presentEventOutcome(outcome) {
 }
 
 function showGameOver() {
-  const winner = state.players.find((p) => p.id === state.winnerId);
-  $('gameover-title').textContent = winner.isHuman ? '🏆 You Grew the Top Orchard!' : `🏆 ${winner.name} Won Top Orchard!`;
-  $('gameover-summary').textContent =
-    `Finished in ${state.round} seasons · ${winner.groves.length} groves & $${winner.bucks} Orchard Bucks · ` +
-    `Storms dodged: ${state.stats.stormsSurvived} · Trades made: ${state.stats.tradesDone} · Insurance paid: $${state.stats.insurancePayouts}.`;
+  const standings = getMatchStandings(state);
+  const winnerRow = standings.find((r) => r.isWinner) || standings[0];
+  const winner = winnerRow.player;
+  const humanRow = standings.find((r) => r.player.isHuman);
+  const human = humanRow.player;
+  const coWinners = standings.filter((r) => r.isWinner);
 
-  const standings = $('gameover-standings');
-  standings.replaceChildren();
-  const sorted = state.players.slice().sort((a, b) => b.bucks - a.bucks || b.groves.length - a.groves.length);
-  for (const p of sorted) {
-    const card = el('div', `rival-card${p.isHuman ? ' human' : ''}`);
+  if (coWinners.length > 1) {
+    $('gameover-title').textContent = `🏆 Shared Top Orchard Crown: ${coWinners.map((r) => r.player.name).join(' & ')}!`;
+  } else {
+    $('gameover-title').textContent = winner.isHuman
+      ? '🏆 You Grew the Top Orchard!'
+      : `🏆 ${winner.name} Won Top Orchard!`;
+  }
+
+  const prem = state.stats.insurancePremiums || 0;
+  const claims = state.stats.insurancePayouts || 0;
+  const winnerPart = winner.isHuman
+    ? `You finished #1 in ${state.round} rounds with ${winner.groves.length} groves & $${winner.bucks}.`
+    : `${winner.name} won in ${state.round} rounds with ${winner.groves.length} groves & $${winner.bucks}. You finished #${humanRow.rank} (${human.groves.length}/${state.targets.groves} groves, $${human.bucks}/$${state.targets.bucks}).`;
+
+  $('gameover-summary').textContent =
+    `${winnerPart} Your stats — Storms dodged: ${state.stats.stormsSurvived} · Trades: ${state.stats.tradesDone} · Insurance: $${prem} premiums / $${claims} claims paid.`;
+
+  const tieEl = $('gameover-tiebreak');
+  if (state.tiebreakNote) {
+    tieEl.textContent = `Tiebreak rule: ${state.tiebreakNote}`;
+    tieEl.classList.remove('hidden');
+  } else {
+    tieEl.textContent = '';
+    tieEl.classList.add('hidden');
+  }
+
+  const standingsEl = $('gameover-standings');
+  standingsEl.replaceChildren();
+  for (const row of standings) {
+    const p = row.player;
+    const cardCls = [
+      'rival-card',
+      row.isWinner ? 'winner-card' : p.isHuman ? 'human-loss' : '',
+    ].filter(Boolean).join(' ');
+    const card = el('div', cardCls);
     const img = document.createElement('img');
     img.src = `./assets/characters/${p.charId}.png`;
     img.alt = p.name;
     card.appendChild(img);
+
     const body = el('div');
     const top = el('div', 'rival-top');
-    top.appendChild(el('span', '', `${p.name}${p.isHuman ? ' (You)' : ''}`));
+    const nameWrap = el('span');
+    nameWrap.appendChild(document.createTextNode(`#${row.rank} ${p.name}`));
+    if (row.isWinner) nameWrap.appendChild(el('span', 'standings-badge winner', '🏆 Winner'));
+    if (p.isHuman) nameWrap.appendChild(el('span', 'standings-badge you', 'You'));
+    if (row.qualified && !row.isWinner) nameWrap.appendChild(el('span', 'standings-badge qual', 'Qualified'));
+    top.appendChild(nameWrap);
     top.appendChild(el('span', '', `$${p.bucks} · ${p.groves.length} Groves`));
     body.appendChild(top);
-    card.appendChild(body);
-    standings.appendChild(card);
-  }
-  $('gameover-modal').classList.remove('hidden');
-}
-
-function openTradeModal() {
-  audio.playClick();
-  selectedGiveId = null;
-  selectedWant = null;
-  $('trade-feedback').textContent = '';
-  renderTradeLists();
-  $('trade-modal').classList.remove('hidden');
-}
-
-function renderTradeLists() {
-  const human = state.players[0];
-  const giveEl = $('trade-give-list');
-  giveEl.replaceChildren();
-  for (const g of human.groves) {
-    const f = FRUIT_BY_ID[g.fruitId];
-    const y = yieldForFruit(human.charId, g.fruitId);
-    const chip = el('button', `trade-chip${selectedGiveId === g.id ? ' selected' : ''}`);
-    chip.type = 'button';
-    const img = document.createElement('img');
-    img.src = `./assets/trees/${g.fruitId}.png`;
-    img.alt = f.name;
-    chip.appendChild(img);
-    chip.appendChild(el('span', '', `${f.name} ($${y})`));
-    chip.addEventListener('click', () => {
-      audio.playClick();
-      selectedGiveId = g.id;
-      renderTradeLists();
-    });
-    giveEl.appendChild(chip);
-  }
-
-  const wantEl = $('trade-want-list');
-  wantEl.replaceChildren();
-  for (const ai of state.players.slice(1)) {
-    for (const g of ai.groves) {
-      const f = FRUIT_BY_ID[g.fruitId];
-      const yForYou = yieldForFruit(human.charId, g.fruitId);
-      const isSel = selectedWant && selectedWant.groveId === g.id && selectedWant.playerId === ai.id;
-      const chip = el('button', `trade-chip${isSel ? ' selected' : ''}`);
-      chip.type = 'button';
-      const img = document.createElement('img');
-      img.src = `./assets/trees/${g.fruitId}.png`;
-      img.alt = f.name;
-      chip.appendChild(img);
-      chip.appendChild(el('span', '', `${ai.name}: ${f.name} ($${yForYou} for you)`));
-      chip.addEventListener('click', () => {
-        audio.playClick();
-        selectedWant = { playerId: ai.id, groveId: g.id };
-        renderTradeLists();
-      });
-      wantEl.appendChild(chip);
+    if (!row.qualified) {
+      const needG = Math.max(0, state.targets.groves - p.groves.length);
+      const needB = Math.max(0, state.targets.bucks - p.bucks);
+      const shortParts = [];
+      if (needG > 0) shortParts.push(`${needG} more grove${needG > 1 ? 's' : ''}`);
+      if (needB > 0) shortParts.push(`$${needB} more`);
+      body.appendChild(el('div', 'rival-sub', `Did not reach both targets (${shortParts.join(' & ')} needed)`));
+    } else {
+      body.appendChild(el('div', 'rival-sub', `Met both targets (${state.targets.groves} groves & $${state.targets.bucks})`));
     }
+    card.appendChild(body);
+    standingsEl.appendChild(card);
   }
-}
-
-function openWeatherReel() {
-  audio.unlock();
-  audio.playClick();
-  const grid = $('reel-grid');
-  grid.replaceChildren();
-
-  const selectEvent = (ev) => {
-    setVideoSource($('reel-video'), ev.id);
-    $('reel-caption').textContent = `${ev.icon} ${ev.name} — ${ev.desc}`;
-    applyWeatherTheme(ev.id);
-    audio.playEventSound(ev.id);
-    grid.querySelectorAll('.reel-btn').forEach((b) => b.classList.toggle('active', b.dataset.ev === ev.id));
-  };
-
-  for (const ev of EVENT_TEMPLATES) {
-    const btn = el('button', 'reel-btn');
-    btn.type = 'button';
-    btn.dataset.ev = ev.id;
-    const img = document.createElement('img');
-    img.src = `./assets/events/${ev.id}.jpg`;
-    img.alt = ev.name;
-    btn.appendChild(img);
-    btn.appendChild(el('span', '', `${ev.icon} ${ev.name}`));
-    btn.addEventListener('click', () => selectEvent(ev));
-    grid.appendChild(btn);
-  }
-
-  $('reel-modal').classList.remove('hidden');
-  selectEvent(EVENT_TEMPLATES[2]);
+  openModal('gameover-modal');
 }
 
 function setSidebarTab(tab) {
@@ -984,6 +1645,10 @@ function setSidebarTab(tab) {
   $('pane-log').classList.toggle('active', !isChat);
 }
 
+/* ============================================================================
+ * EVENT WIRING
+ * ========================================================================== */
+
 function wireEvents() {
   $('btn-start-game').addEventListener('click', startNewGame);
   $('btn-resume-game').addEventListener('click', resumeSavedGame);
@@ -992,25 +1657,31 @@ function wireEvents() {
     audio.playPlant();
     continueEndless(state);
     persistLiveGame();
-    $('gameover-modal').classList.add('hidden');
+    closeModal('gameover-modal', { restoreFocus: false });
     $('event-banner').classList.remove('visible');
     $('event-video').pause();
     applyWeatherTheme('calm');
     renderAll();
-    showFloat('🌾 Endless Valley Unlocked!');
+    showFloat('🌾 Endless Valley + Roadside Farm Stand Unlocked!');
     const cheer = generateEmojiReply(state, 'party');
     if (cheer) postChatMessage({ ...cheer, isHuman: false, toast: true });
   });
   $('btn-play-again').addEventListener('click', () => {
     audio.playClick();
     refreshResumeButton();
-    $('gameover-modal').classList.add('hidden');
-    $('start-modal').classList.remove('hidden');
+    closeModal('gameover-modal', { restoreFocus: false });
+    openModal('start-modal');
   });
-  $('btn-new').addEventListener('click', () => {
+  $('btn-new').addEventListener('click', (e) => {
     audio.playClick();
     refreshResumeButton();
-    $('start-modal').classList.remove('hidden');
+    openModal('start-modal', e.currentTarget);
+  });
+
+  $('hud-groves').addEventListener('click', (e) => openInventoryModal(e.currentTarget));
+  $('btn-close-inventory').addEventListener('click', () => {
+    audio.playClick();
+    closeModal('inventory-modal');
   });
 
   $('tab-chat').addEventListener('click', () => {
@@ -1022,16 +1693,16 @@ function wireEvents() {
     setSidebarTab('log');
   });
 
-  $('btn-trophies').addEventListener('click', openTrophyModal);
+  $('btn-trophies').addEventListener('click', (e) => openTrophyModal(e.currentTarget));
   $('btn-close-trophies').addEventListener('click', () => {
     audio.playClick();
-    $('trophy-modal').classList.add('hidden');
+    closeModal('trophy-modal');
   });
 
-  $('btn-build').addEventListener('click', openBuildModal);
+  $('btn-build').addEventListener('click', (e) => openBuildModal(e.currentTarget));
   $('btn-close-build').addEventListener('click', () => {
     audio.playClick();
-    $('build-modal').classList.add('hidden');
+    closeModal('build-modal');
   });
 
   $('btn-mute').addEventListener('click', () => {
@@ -1044,19 +1715,19 @@ function wireEvents() {
     $('btn-ambience').textContent = on ? '🌿 Meadow: ON' : '🌿 Meadow: OFF';
   });
 
-  $('btn-reel').addEventListener('click', () => {
+  $('btn-reel').addEventListener('click', (e) => {
     if (isRolling) return;
-    openWeatherReel();
+    openWeatherReel(e.currentTarget);
   });
   $('btn-close-reel').addEventListener('click', () => {
     audio.playClick();
-    $('reel-modal').classList.add('hidden');
+    closeModal('reel-modal');
     $('reel-video').pause();
     if (!state || state.phase === 'action') applyWeatherTheme('calm');
   });
   $('btn-test-dice').addEventListener('click', () => {
     if (isRolling) return;
-    $('reel-modal').classList.add('hidden');
+    closeModal('reel-modal', { restoreFocus: false });
     $('reel-video').pause();
     const roll = 1 + Math.floor(Math.random() * 6);
     animate3DDiceRoll({
@@ -1073,31 +1744,38 @@ function wireEvents() {
   $('btn-mystery').addEventListener('click', () => handleHumanAction({ type: 'buy_mystery' }));
   $('btn-insure').addEventListener('click', () => handleHumanAction({ type: 'buy_insurance' }));
   $('btn-work').addEventListener('click', () => handleHumanAction({ type: 'extra_work' }));
-  $('btn-trade').addEventListener('click', openTradeModal);
+  $('btn-trade').addEventListener('click', (e) => openTradeModal(e.currentTarget));
   $('btn-close-trade').addEventListener('click', () => {
     audio.playClick();
-    $('trade-modal').classList.add('hidden');
+    closeModal('trade-modal');
   });
 
   $('btn-confirm-trade').addEventListener('click', () => {
-    if (!selectedGiveId || !selectedWant) {
+    if (!selectedGiveFruitId || !selectedWantGroup) {
       $('trade-feedback').textContent = 'Pick one of your groves AND one rival grove first.';
       return;
     }
-    const ai = state.players.find((p) => p.id === selectedWant.playerId);
-    const res = executeTrade(state, state.players[0], ai, selectedGiveId, selectedWant.groveId);
+    const human = state.players[0];
+    const ai = state.players.find((p) => p.id === selectedWantGroup.playerId);
+    const giveGrove = human.groves.find((g) => g.fruitId === selectedGiveFruitId);
+    const wantGrove = ai?.groves.find((g) => g.fruitId === selectedWantGroup.fruitId);
+    if (!ai || !giveGrove || !wantGrove) {
+      $('trade-feedback').textContent = 'Selected grove is no longer available.';
+      return;
+    }
+
+    const res = executeTrade(state, human, ai, giveGrove.id, wantGrove.id);
     if (!res.ok) {
       audio.playClick();
-      $('trade-feedback').textContent = `${ai.name}: "${res.reason}"`;
+      $('trade-feedback').textContent = `${ai.name}: "${res.reason}" (Your free trade is still available!)`;
       return;
     }
     audio.playTrade();
-    $('trade-modal').classList.add('hidden');
-    showFloat(`🤝 Swapped for ${res.wantName}!`);
+    closeModal('trade-modal');
+    showFloat(`🤝 Swapped ${res.giveName} for ${res.wantName}!`);
+    const tradeLine = generateTradeBanter(ai, giveGrove.fruitId, wantGrove.fruitId);
     postChatMessage({
-      charId: ai.charId,
-      name: ai.name,
-      text: CHAR_BY_ID[ai.charId].quips.tradeAccept,
+      ...tradeLine,
       isHuman: false,
       toast: true,
     });
@@ -1107,7 +1785,7 @@ function wireEvents() {
   });
 
   $('btn-next-round').addEventListener('click', () => {
-    if (!state || state.phase === 'gameover') return;
+    if (!state || state.phase === 'gameover' || anyModalOpen()) return;
     audio.playClick();
     $('event-video').pause();
     advanceToNextRound(state);
@@ -1120,28 +1798,43 @@ function wireEvents() {
 
   window.addEventListener('keydown', (e) => {
     const tag = (e.target && e.target.tagName) || '';
+    const openId = getTopOpenModalId();
+
+    if (e.key === 'Tab' && openId) {
+      trapModalTab(e);
+      return;
+    }
+
+    if (e.key === 'Escape' && openId) {
+      e.preventDefault();
+      if (openId === 'reel-modal') {
+        $('reel-video').pause();
+        closeModal('reel-modal');
+        if (!state || state.phase === 'action') applyWeatherTheme('calm');
+      } else if (openId === 'start-modal') {
+        if (state) {
+          closeModal('start-modal');
+          if (state.phase === 'gameover') openModal('gameover-modal');
+        }
+      } else if (openId !== 'gameover-modal') {
+        closeModal(openId);
+      }
+      return;
+    }
+
+    if (openId) {
+      // Never allow background shortcuts while any modal is open
+      return;
+    }
+
     if (e.key === 'm' || e.key === 'M') {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const m = audio.toggleMute();
       $('btn-mute').textContent = m ? '🔇 Sound: OFF' : '🔊 Sound: ON';
-    } else if (e.key === ' ' && state && state.phase === 'event' && !isRolling && !anyModalOpen()) {
+    } else if (e.key === ' ' && state && state.phase === 'event' && !isRolling) {
       if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
       e.preventDefault();
       $('btn-next-round').click();
-    } else if (e.key === 'Escape') {
-      const reelWasOpen = !$('reel-modal').classList.contains('hidden');
-      $('reel-modal').classList.add('hidden');
-      $('reel-video').pause();
-      if (reelWasOpen && (!state || state.phase === 'action')) {
-        applyWeatherTheme('calm');
-      }
-      $('trade-modal').classList.add('hidden');
-      $('build-modal').classList.add('hidden');
-      $('trophy-modal').classList.add('hidden');
-      if (state && !$('start-modal').classList.contains('hidden')) {
-        $('start-modal').classList.add('hidden');
-        if (state.phase === 'gameover') $('gameover-modal').classList.remove('hidden');
-      }
     }
   });
 }
@@ -1150,3 +1843,4 @@ updateTrophyBadge();
 renderCharacterPicker();
 renderEmojiBar();
 wireEvents();
+openModal('start-modal');

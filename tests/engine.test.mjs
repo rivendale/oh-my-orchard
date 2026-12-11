@@ -4,7 +4,18 @@ import {
   CHARACTERS,
   FRUITS,
   yieldForFruit,
+  effectiveYieldForFruit,
   calcHarvestIncome,
+  getStormUnit,
+  formatEventDescription,
+  getEventExposure,
+  getOrchardSummary,
+  getMatchStandings,
+  evaluateTradeOffer,
+  chooseAiAction,
+  canFulfillStandOrder,
+  fulfillStandOrder,
+  getFarmStandTier,
   createGame,
   applyPlayerAction,
   executeTrade,
@@ -20,6 +31,7 @@ import {
 import {
   PLAYER_EMOJIS,
   generateRoundBanter,
+  generateTradeBanter,
   generateEmojiReply,
 } from '../banter.js';
 import {
@@ -250,4 +262,262 @@ test('6-player standard mode never crashes on orchard deck exhaustion and reject
   assert.equal(deserializeState({ players: [{ charId: 'early-bird', bucks: 10, groves: [] }] }), null);
   assert.equal(deserializeState({ round: 1, phase: 'action', players: [{ charId: '../evil', bucks: 10, groves: [] }, { charId: 'wise-owl', bucks: 10, groves: [] }] }), null);
   assert.equal(deserializeState({ round: 1, phase: 'action', targets: { groves: -1, bucks: 10 }, players: [{ charId: 'early-bird', bucks: 10, groves: [] }, { charId: 'wise-owl', bucks: 10, groves: [] }] }), null);
+});
+
+test('RT-03 (OMO-03 & OMO-04 Option A): Cider Press $3 everywhere and Sunny Day doubles full orchard harvest', () => {
+  // Fixture 1: 3 favorites ($3 w/ Press) + 3 neutrals ($1) = $12 ordinary -> $24 on Sunny Day
+  const cat = {
+    charId: 'banker-cat',
+    structures: ['cider-press'],
+    extraWork: false,
+    groves: [
+      { fruitId: 'orange' }, { fruitId: 'orange' }, { fruitId: 'orange' },
+      { fruitId: 'apple' }, { fruitId: 'cherry' }, { fruitId: 'plum' },
+    ],
+  };
+  assert.equal(effectiveYieldForFruit(cat, 'orange'), 3);
+  assert.equal(effectiveYieldForFruit({ charId: 'banker-cat', structures: [] }, 'orange'), 2);
+  const ord1 = calcHarvestIncome(cat, { doubleHarvest: false, seasonId: 'spring', isBoom: false });
+  assert.equal(ord1.ordinaryOrchard, 12);
+  assert.equal(ord1.total, 12);
+  const sun1 = calcHarvestIncome(cat, { doubleHarvest: true, seasonId: 'spring', isBoom: true });
+  assert.equal(sun1.orchardPay, 24);
+  assert.equal(sun1.total, 24);
+
+  // Fixture 2: 6 favorites ($18 w/ Press) + 13 neutrals ($13) + 1 dud ($0) = $31 ordinary -> $62 + $5 Extra Work = $67
+  const catBig = {
+    charId: 'banker-cat',
+    structures: ['cider-press'],
+    extraWork: true,
+    groves: [
+      ...Array.from({ length: 6 }, () => ({ fruitId: 'orange' })),
+      ...Array.from({ length: 13 }, () => ({ fruitId: 'apple' })),
+      { fruitId: 'olive' },
+    ],
+  };
+  const ord2 = calcHarvestIncome(catBig, { doubleHarvest: false, seasonId: 'spring', isBoom: false });
+  assert.equal(ord2.ordinaryOrchard, 31);
+  const sun2 = calcHarvestIncome(catBig, { doubleHarvest: true, seasonId: 'spring', isBoom: true });
+  assert.equal(sun2.orchardPay, 62);
+  assert.equal(sun2.workPay, 5);
+  assert.equal(sun2.total, 67);
+
+  // Summer boom adds +$1 per favorite cleanly on top; Autumn adds +$2 flat cleanly on top
+  const sunSummer = calcHarvestIncome(cat, { doubleHarvest: true, seasonId: 'summer', isBoom: true });
+  assert.equal(sunSummer.summerBonus, 3);
+  assert.equal(sunSummer.total, 27);
+  const sunAutumn = calcHarvestIncome(cat, { doubleHarvest: true, seasonId: 'autumn', isBoom: true });
+  assert.equal(sunAutumn.autumnBonus, 2);
+  assert.equal(sunAutumn.total, 26);
+});
+
+test('RT-04 & RT-05 (OMO-02 / OMO-003): Winter ±$6 storm description, uninsured cash cap, and insured payout match', () => {
+  const g = createGame({ humanCharId: 'early-bird', playerCount: 2, mode: 'living', seed: 404 });
+  g.round = 10; // Winter Y1
+  assert.equal(getStormUnit(g), 6);
+  const fireEv = { id: 'fire', kind: 'disaster', num: 1, fruit: 'apple', name: 'Orchard Fire', icon: '🔥' };
+  const desc = formatEventDescription(fireEv, g);
+  assert.ok(desc.includes('$6'), `Expected $6 in winter event description, got: ${desc}`);
+
+  const human = g.players[0];
+  const ai = g.players[1];
+  human.bucks = 10; // Insured: pays $5 premium -> $5 left; loses 3 apples -> +$18 -> $23
+  ai.bucks = 10;    // Uninsured: loses 3 apples -> nominal -$18 capped at -$10 -> $0
+  human.groves = [
+    { id: 'a1', fruitId: 'apple', slot: 0 },
+    { id: 'a2', fruitId: 'apple', slot: 1 },
+    { id: 'a3', fruitId: 'apple', slot: 2 },
+  ];
+  ai.groves = [
+    { id: 'b1', fruitId: 'apple', slot: 0 },
+    { id: 'b2', fruitId: 'apple', slot: 1 },
+    { id: 'b3', fruitId: 'apple', slot: 2 },
+  ];
+  g.eventDeck.push(fireEv);
+  g._rng = () => 0.0; // roll 1
+
+  applyPlayerAction(g, human, { type: 'buy_insurance' });
+  applyPlayerAction(g, ai, { type: 'extra_work' });
+  const out = resolveRound(g);
+  assert.equal(out.results[0].eventDelta, 18);
+  assert.equal(human.bucks, 23);
+  assert.equal(out.results[1].eventDelta, -10);
+  assert.equal(out.results[1].receipt.cashCapped, true);
+  assert.equal(out.results[1].receipt.nominalPenalty, 18);
+  assert.equal(ai.bucks, 5); // 10 - 10 capped + 5 extra work
+});
+
+test('RT-06 & RT-07 (OMO-09 / OMO-004): Simultaneous finish tiebreak and loss standings put winner #1', () => {
+  // Case A: Cat 6/$67 vs Dog 10/$66 -> Cat wins on higher Bucks
+  const g = createGame({ humanCharId: 'banker-cat', playerCount: 3, pace: 'sprint', seed: 606 });
+  g.round = 11;
+  const [cat, dog, owl] = g.players;
+  dog.charId = 'lucky-dog'; dog.name = 'Lucky Dog';
+  owl.charId = 'wise-owl'; owl.name = 'Wise Owl';
+  cat.groves = Array.from({ length: 6 }, (_, i) => ({ id: `cg${i}`, fruitId: 'olive', slot: i })); // $0 yield
+  cat.bucks = 67;
+  dog.groves = Array.from({ length: 10 }, (_, i) => ({ id: `dg${i}`, fruitId: 'cherry', slot: i })); // $0 yield
+  dog.bucks = 66;
+  owl.groves = [{ id: 'og0', fruitId: 'pear', slot: 0 }]; // $0 yield, 1 grove
+  owl.bucks = 90; // Highest cash, but only 1 grove — must NOT win or rank #1!
+  for (const p of g.players) { p.actedThisRound = true; }
+  g.eventDeck.push({ id: 'sunny', kind: 'boom', num: 0, fruit: null, name: 'Sunny Day!', icon: '☀️' });
+
+  const out = resolveRound(g);
+  assert.equal(out.winnerId, cat.id);
+  assert.ok(out.tiebreakNote.includes('Orchard Bucks'));
+  const standings = getMatchStandings(g);
+  assert.equal(standings[0].player.id, cat.id);
+  assert.equal(standings[0].isWinner, true);
+  assert.equal(standings[1].player.id, dog.id);
+  assert.equal(standings[2].player.id, owl.id);
+  assert.equal(standings[2].qualified, false);
+
+  // Case B: Exact tie on Bucks and Groves -> shared crown with both in winnerIds
+  const gTie = createGame({ humanCharId: 'banker-cat', playerCount: 2, pace: 'sprint', seed: 607 });
+  gTie.round = 8;
+  gTie.players[0].groves = Array.from({ length: 6 }, (_, i) => ({ id: `t0-${i}`, fruitId: 'olive', slot: i }));
+  gTie.players[0].bucks = 60;
+  gTie.players[1].groves = Array.from({ length: 6 }, (_, i) => ({ id: `t1-${i}`, fruitId: 'pear', slot: i }));
+  gTie.players[1].charId = 'wise-owl'; gTie.players[1].name = 'Wise Owl';
+  gTie.players[1].bucks = 60;
+  gTie.players[0].actedThisRound = true;
+  gTie.players[1].actedThisRound = true;
+  gTie.eventDeck.push({ id: 'sunny', kind: 'boom', num: 0, fruit: null, name: 'Sunny Day!', icon: '☀️' });
+  const tieOut = resolveRound(gTie);
+  assert.equal(tieOut.winnerIds.length, 2);
+  assert.ok(tieOut.tiebreakNote.includes('shared Valley Crown'));
+});
+
+test('RT-10 (OMO-008 & OMO-12): Round 1 Living nursery never hands 3 zero-income duds or 3 identical cards', () => {
+  for (let seed = 1; seed <= 80; seed++) {
+    const g = createGame({ humanCharId: 'early-bird', playerCount: 2, mode: 'living', seed });
+    const yields = g.nursery.map((c) => yieldForFruit('early-bird', c.fruitId));
+    assert.ok(yields.some((y) => y >= 1), `Seed ${seed} had all-dud Round 1 nursery`);
+    const uniqueFruits = new Set(g.nursery.map((c) => c.fruitId));
+    assert.ok(uniqueFruits.size >= 2, `Seed ${seed} had 3 identical nursery cards`);
+  }
+});
+
+test('RT-11 (OMO-05 / OMO-009): AI never buys insurance on known boom or zero exposed groves in Living Orchard', () => {
+  const g = createGame({ humanCharId: 'banker-cat', playerCount: 4, mode: 'living', seed: 1111 });
+  g.round = 4;
+  const owl = g.players.find((p) => p.charId === 'wise-owl') || g.players[1];
+  owl.charId = 'wise-owl';
+  owl.bucks = 40;
+  owl.groves = [
+    { id: 'o1', fruitId: 'olive', slot: 0 },
+    { id: 'o2', fruitId: 'olive', slot: 1 },
+    { id: 'o3', fruitId: 'olive', slot: 2 },
+  ];
+
+  // Top event = Sunny Day -> cautious Owl must NOT insure across 30 trials
+  g.eventDeck.push({ id: 'sunny', kind: 'boom', num: 0, fruit: null, name: 'Sunny Day!', icon: '☀️' });
+  for (let i = 0; i < 30; i++) {
+    const act = chooseAiAction(g, owl);
+    assert.notEqual(act.type, 'buy_insurance', 'AI bought insurance on Sunny Day!');
+  }
+
+  // Top event = Orchard Fire (Apples), Owl owns 0 Apples -> must NOT insure
+  g.eventDeck.push({ id: 'fire', kind: 'disaster', num: 1, fruit: 'apple', name: 'Orchard Fire', icon: '🔥' });
+  for (let i = 0; i < 30; i++) {
+    const act = chooseAiAction(g, owl);
+    assert.notEqual(act.type, 'buy_insurance', 'AI bought insurance with 0 exposed matching groves!');
+  }
+
+  // Top event = Hard Frost (Olives), Owl has 1 Olive + Scarecrow -> 0 exposed -> must NOT insure
+  owl.groves = [{ id: 'o1', fruitId: 'olive', slot: 0 }];
+  owl.structures = ['scarecrow'];
+  g.eventDeck.push({ id: 'frost', kind: 'disaster', num: 4, fruit: 'olive', name: 'Hard Frost', icon: '❄️' });
+  for (let i = 0; i < 30; i++) {
+    const act = chooseAiAction(g, owl);
+    assert.notEqual(act.type, 'buy_insurance', 'AI bought insurance when Scarecrow already shields its only grove!');
+  }
+
+  // Top event = Hard Frost (Olives), Owl has 3 Olives (no Scarecrow) -> DOES insure when RNG allows
+  owl.groves = [
+    { id: 'o1', fruitId: 'olive', slot: 0 },
+    { id: 'o2', fruitId: 'olive', slot: 1 },
+    { id: 'o3', fruitId: 'olive', slot: 2 },
+  ];
+  owl.structures = [];
+  g._rng = () => 0.1;
+  assert.equal(chooseAiAction(g, owl).type, 'buy_insurance');
+});
+
+test('RT-09 & OMO-10 & OMO-14: Trade evaluation uses effective yield, risk reduction, overflow summary, and accurate banter', () => {
+  const g = createGame({ humanCharId: 'banker-cat', playerCount: 2, mode: 'living', seed: 909 });
+  const human = g.players[0];
+  const ai = g.players[1];
+  ai.charId = 'worker-bee'; ai.name = 'Worker Bee';
+  human.structures = ['cider-press'];
+  human.groves = [{ id: 'h1', fruitId: 'apple', slot: 0 }];
+  ai.groves = [{ id: 'a1', fruitId: 'orange', slot: 0 }];
+
+  // Incoming Orange is $3 for Banker Cat with Cider Press!
+  const preview = evaluateTradeOffer(g, human, ai, 'h1', 'a1');
+  assert.equal(preview.humanWantYield, 3);
+  assert.equal(preview.humanDelta, 2);
+
+  // Risk-reducing equal swap: Hard Frost (Olive) forecast, AI owns Olive ($1) and gets Cherry ($1) -> AI accepts!
+  ai.groves = [{ id: 'a2', fruitId: 'olive', slot: 0 }];
+  human.groves = [{ id: 'h2', fruitId: 'cherry', slot: 0 }];
+  g.eventDeck.push({ id: 'frost', kind: 'disaster', num: 4, fruit: 'olive', name: 'Hard Frost', icon: '❄️' });
+  const riskSwap = evaluateTradeOffer(g, human, ai, 'h2', 'a2');
+  assert.equal(riskSwap.ok, true);
+  assert.equal(riskSwap.aiRiskDelta, -1);
+
+  // Trade banter mentions ONLY actual traded fruits (never Pears when trading Apple/Plum)
+  const line = generateTradeBanter(ai, 'apple', 'plum');
+  assert.ok(line.text.includes('Apple') && line.text.includes('Plum'));
+  assert.ok(!line.text.includes('Pear'));
+
+  // Overflow inventory summary (>16 groves) counts all 20 groves and exposure accurately
+  human.groves = [
+    ...Array.from({ length: 6 }, (_, i) => ({ id: `ov-${i}`, fruitId: 'orange', slot: i })),
+    ...Array.from({ length: 13 }, (_, i) => ({ id: `ap-${i}`, fruitId: 'apple', slot: 6 + i })),
+    { id: 'ol-0', fruitId: 'olive', slot: 19 },
+  ];
+  const summary = getOrchardSummary(human, g, { id: 'flood', kind: 'disaster', num: 2, fruit: 'orange', name: 'Valley Flood' });
+  assert.equal(summary.totalGroves, 20);
+  assert.equal(summary.ordinaryIncome, 31);
+  assert.equal(summary.exposure.exposedCount, 6);
+});
+
+test('Wave 3 (OMO-15): Endless Roadside Farm Stand fulfills orders, upgrades stand tier, and roundtrips via save/resume', () => {
+  const g = createGame({ humanCharId: 'early-bird', playerCount: 2, pace: 'endless', seed: 3030 });
+  assert.ok(g.farmStand && g.farmStand.currentOrder);
+  assert.equal(getFarmStandTier(0).tier, 1);
+
+  const human = g.players[0];
+  // Give human enough groves to fulfill the first 2 orders
+  for (let orderIdx = 0; orderIdx < 2; orderIdx++) {
+    const reqs = g.farmStand.currentOrder.items;
+    for (const it of reqs) {
+      const existing = human.groves.filter((gr) => gr.fruitId === it.fruitId).length;
+      for (let k = existing; k < it.count; k++) {
+        human.groves.push({ id: `fs-${orderIdx}-${it.fruitId}-${k}`, fruitId: it.fruitId, slot: human.groves.length });
+      }
+    }
+    assert.equal(canFulfillStandOrder(g, human), true);
+    const beforeBucks = human.bucks;
+    const beforeGroves = human.groves.length;
+    const res = fulfillStandOrder(g);
+    assert.equal(res.ok, true);
+    assert.equal(human.bucks, beforeBucks + res.rewardBucks);
+    assert.equal(human.groves.length, beforeGroves); // Groves remain planted!
+    assert.equal(canFulfillStandOrder(g, human), false); // 1 delivery per round
+    if (orderIdx === 0) {
+      resolveRound(g);
+      advanceToNextRound(g);
+    }
+  }
+  assert.equal(g.farmStand.completedOrders, 2);
+  assert.equal(getFarmStandTier(g.farmStand.completedOrders).tier, 2);
+
+  // Roundtrip save/resume preserves Farm Stand progress cleanly
+  const restored = deserializeState(serializeState(g));
+  assert.equal(restored.farmStand.completedOrders, 2);
+  assert.equal(restored.farmStand.stars, 2);
+  assert.ok(restored.farmStand.currentOrder.items.length >= 1);
 });

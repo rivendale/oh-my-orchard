@@ -97,9 +97,26 @@ html, body {
 }
 
 .hud-pill.bucks { background: rgba(61, 122, 71, 0.45); border-color: #8fe09c; }
+.hud-pill.income { background: rgba(45, 108, 60, 0.52); border-color: #b4f0be; color: #eaffec; }
 .hud-pill.groves { background: rgba(196, 120, 32, 0.42); border-color: #ffd380; }
 .hud-pill.forecast { background: rgba(54, 98, 146, 0.5); border-color: #9ed0ff; }
 .hud-pill.season { background: rgba(124, 96, 36, 0.52); border-color: #ffe396; }
+.hud-pill-btn {
+  appearance: none;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+.hud-pill-btn:hover { transform: translateY(-1px); filter: brightness(1.12); }
+.hud-pill-btn:focus-visible,
+.btn:focus-visible,
+.sapling-card:focus-visible,
+.trade-chip:focus-visible,
+.extra-groves-pill:focus-visible {
+  outline: 3px solid #ffd257;
+  outline-offset: 2px;
+}
 .hidden { display: none !important; }
 .start-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
@@ -225,6 +242,16 @@ html, body {
 
 .struct-card strong { font-size: 0.95rem; color: var(--wood-dark); }
 .struct-card p { margin: 0; font-size: 0.78rem; color: var(--ink-soft); line-height: 1.3; }
+.struct-payback {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #245c30;
+  background: #e7f6e4;
+  border: 1px solid #9bd1a3;
+  border-radius: 8px;
+  padding: 3px 8px;
+  width: 100%;
+}
 
 .trophy-grid {
   display: grid;
@@ -492,14 +519,96 @@ html, body {
   left: 50%;
   bottom: 4px;
   transform: translateX(-50%);
-  padding: 3px 12px;
+  padding: 4px 13px;
   border-radius: 999px;
-  background: rgba(44, 30, 20, 0.88);
+  background: rgba(44, 30, 20, 0.92);
   color: #ffe39a;
-  font-size: 0.75rem;
+  font-size: 0.76rem;
   font-weight: 800;
   border: 1.5px solid #e6a817;
+  cursor: pointer;
   z-index: 6;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+.extra-groves-pill:hover {
+  background: #3d2514;
+  transform: translateX(-50%) translateY(-1px);
+}
+
+.farm-plot.threatened .plot-soil {
+  box-shadow: 0 0 0 3px rgba(217, 72, 59, 0.78), 0 0 14px rgba(232, 130, 30, 0.75);
+}
+.farm-plot.threatened .tree-tag {
+  border-color: #ff9c8a;
+  box-shadow: 0 0 0 2px rgba(196, 60, 53, 0.55);
+}
+
+/* ENDLESS ROADSIDE FARM STAND BY THE FENCE */
+.farm-stand-widget {
+  position: absolute;
+  left: 14px;
+  bottom: calc(46% + 6px);
+  width: min(290px, 44vw);
+  background: rgba(251, 245, 230, 0.95);
+  border: 2.5px solid var(--wood);
+  border-radius: 14px;
+  padding: 8px 10px;
+  box-shadow: 0 8px 20px rgba(34, 22, 12, 0.28);
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.farm-stand-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--wood-dark);
+}
+.farm-stand-tier {
+  font-size: 0.68rem;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #f5e2b5;
+  border: 1px solid #c9993c;
+  color: #4c2d17;
+}
+.farm-stand-order {
+  font-size: 0.75rem;
+  color: var(--ink);
+  line-height: 1.28;
+}
+.farm-stand-reqs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.stand-req-pill {
+  font-size: 0.71rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f1e3c7;
+  border: 1px solid #cbb285;
+  color: var(--ink);
+}
+.stand-req-pill.met {
+  background: #e2f5df;
+  border-color: #62a86b;
+  color: #1f5c2a;
+}
+.farm-stand-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.farm-stand-actions .btn {
+  padding: 4px 10px;
+  font-size: 0.76rem;
 }
 
 .tree-sprite.just-planted {
@@ -764,6 +873,22 @@ html, body {
   font-weight: 600;
 }
 
+.event-receipt {
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: #eef7ea;
+  border: 1.5px solid #8ec295;
+  color: #1e4b26;
+  font-size: 0.79rem;
+  font-weight: 700;
+}
+.event-receipt.negative {
+  background: #fdf0ee;
+  border-color: #df9a94;
+  color: #7c221d;
+}
+
 .die-face {
   display: inline-flex;
   align-items: center;
@@ -863,12 +988,53 @@ html, body {
 .action-dock {
   background: linear-gradient(180deg, #f8eed9 0%, #ead8b5 100%);
   border-top: 3px solid var(--wood);
-  padding: 10px 14px;
+  padding: 8px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.dock-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.turn-risk-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 5px 10px;
+  border-radius: 9px;
+  background: rgba(255, 250, 238, 0.86);
+  border: 1.5px solid #d5bf96;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.turn-risk-strip.hazard {
+  background: #fff1ee;
+  border-color: #d9837a;
+  color: #7c221d;
+}
+.turn-risk-strip.boom {
+  background: #fff8df;
+  border-color: #e2b444;
+  color: #5b3c00;
+}
+.turn-risk-strip.safe {
+  background: #edf8ea;
+  border-color: #8cc294;
+  color: #215229;
+}
+.turn-seq-note {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink-soft);
 }
 
 .nursery-group {
@@ -969,6 +1135,38 @@ html, body {
 }
 
 .rival-card.human { border-color: var(--green); background: #eff9eb; }
+.rival-card.winner-card {
+  border-color: #d9970e;
+  background: linear-gradient(180deg, #fff9e3 0%, #f9ecc2 100%);
+  box-shadow: 0 4px 12px rgba(217, 151, 14, 0.25);
+}
+.rival-card.human-loss {
+  border-color: #9e8a6c;
+  background: #f6efe0;
+}
+.standings-badge {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  margin-left: 5px;
+  vertical-align: middle;
+}
+.standings-badge.winner { background: #e6a817; color: #2c1a04; }
+.standings-badge.you { background: #3d7a47; color: #fff; }
+.standings-badge.qual { background: #d6c5a3; color: #3a2414; }
+
+.gameover-tiebreak {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #fff6dc;
+  border: 1.5px solid #d9a432;
+  color: #543700;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
 
 .rival-card img {
   width: 42px;
@@ -1256,11 +1454,25 @@ html, body {
   font-weight: 600;
 }
 
+.trade-modal-card {
+  display: flex;
+  flex-direction: column;
+  max-height: 90dvh;
+  overflow: hidden;
+}
+
+.trade-modal-head {
+  flex-shrink: 0;
+}
+
 .trade-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 14px;
-  margin: 12px 0;
+  gap: 12px;
+  margin: 8px 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
 }
 
 .trade-box {
@@ -1268,38 +1480,129 @@ html, body {
   border: 2px solid #dfd0b2;
   border-radius: 12px;
   padding: 10px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .trade-list {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 6px;
   margin-top: 8px;
+  overflow-y: auto;
+  max-height: 250px;
+  padding-right: 4px;
 }
 
 .trade-chip {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 9px;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
   border-radius: 10px;
   border: 2px solid #d5bf96;
   background: #fff;
   cursor: pointer;
   font-size: 0.8rem;
   font-weight: 700;
+  text-align: left;
+  width: 100%;
+}
+
+.trade-chip-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.trade-chip-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .trade-chip.selected { border-color: var(--green); background: #ebf9e8; }
-.trade-chip img { width: 26px; height: 26px; object-fit: contain; }
+.trade-chip.good-deal { border-color: #8cc294; }
+.trade-chip img { width: 26px; height: 26px; object-fit: contain; flex-shrink: 0; }
+
+.trade-count-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #efe2c6;
+  color: var(--wood-dark);
+  flex-shrink: 0;
+}
+
+.trade-deal-badge {
+  font-size: 0.69rem;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #dff3dc;
+  color: #1f5e2a;
+  border: 1px solid #82be8b;
+  white-space: nowrap;
+}
+
+.trade-pinned-footer {
+  flex-shrink: 0;
+  padding-top: 8px;
+  border-top: 2px solid #dcc79f;
+  background: var(--cream);
+}
+
+.trade-summary {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #fffaf0;
+  border: 1.5px solid #d5bf96;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+.trade-summary.accepted { background: #edf9ea; border-color: #6ab074; }
+.trade-summary.declined { background: #fff2f0; border-color: #df9a94; }
 
 .trade-feedback {
-  min-height: 22px;
-  font-size: 0.88rem;
+  min-height: 20px;
+  font-size: 0.84rem;
   font-weight: 700;
   color: var(--wood-dark);
-  margin: 8px 0;
+  margin: 4px 0 8px;
 }
+
+.inventory-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.inventory-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: #fffaf0;
+  border: 2px solid #dfd0b2;
+  font-size: 0.82rem;
+}
+.inventory-row.fav { border-color: var(--green); background: #edf9ea; }
+.inventory-row.dud { border-color: #d69c98; background: #fff3f2; }
+.inventory-row.threatened { box-shadow: inset 0 0 0 2px #d9483b; }
+.inventory-row-left { display: flex; align-items: center; gap: 8px; }
+.inventory-row img { width: 32px; height: 32px; object-fit: contain; }
 
 @media (max-width: 960px), (max-height: 620px) {
   html, body {
@@ -1385,8 +1688,16 @@ html, body {
   }
   .struct-grid { grid-template-columns: 1fr; }
   .trophy-grid { grid-template-columns: 1fr; }
+  .inventory-grid { grid-template-columns: 1fr; }
   .reel-grid { grid-template-columns: repeat(2, 1fr); }
   .emoji-bar { grid-template-columns: repeat(4, 1fr); }
+  .farm-stand-widget {
+    position: static;
+    width: auto;
+    margin: 6px;
+  }
+  .trade-list { max-height: 150px; }
+  .trade-chip { padding: 5px 7px; font-size: 0.75rem; gap: 5px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
