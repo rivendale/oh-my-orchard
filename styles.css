@@ -801,12 +801,6 @@ html, body {
 .event-actions {
   display: flex;
   justify-content: flex-end;
-  position: sticky;
-  bottom: 0;
-  background: var(--panel-bg);
-  padding: 10px 0 2px;
-  border-top: 1px solid rgba(124, 77, 43, 0.18);
-  z-index: 2;
 }
 
 /* WEATHER & EVENT REEL MODAL */
@@ -1346,6 +1340,15 @@ html, body {
   .start-actions .btn,
   .event-actions .btn {
     min-height: 44px;
+  }
+  /* Sticky only where the banner scrolls; on a desktop it covered event rows (homelab's read of #7). */
+  .event-actions {
+    position: sticky;
+    bottom: 0;
+    background: var(--panel-bg);
+    padding: 10px 0 2px;
+    border-top: 1px solid rgba(124, 77, 43, 0.18);
+    z-index: 2;
   }
   .emoji-bar {
     gap: 6px;
