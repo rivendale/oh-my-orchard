@@ -28,7 +28,7 @@ const RUNTIME_FILES = [
 ];
 
 const HEADERS = `/*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'; frame-src 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self'; connect-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'; frame-src 'none'; upgrade-insecure-requests
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: no-referrer
@@ -71,9 +71,11 @@ function main() {
   }
 
   copyDir(path.join(ROOT, 'assets'), path.join(DIST, 'assets'));
-  if (fs.existsSync(path.join(ROOT, 'vendor'))) {
-    copyDir(path.join(ROOT, 'vendor'), path.join(DIST, 'vendor'));
+  // The 3D modules import vendor/three statically: a build without it would ship a broken page.
+  if (!fs.existsSync(path.join(ROOT, 'vendor', 'three', 'three.module.js'))) {
+    throw new Error('vendor/three is missing: run node scripts/sync-omo2-assets.mjs');
   }
+  copyDir(path.join(ROOT, 'vendor'), path.join(DIST, 'vendor'));
   fs.writeFileSync(path.join(DIST, '_headers'), HEADERS, 'utf8');
   fs.writeFileSync(path.join(DIST, 'robots.txt'), 'User-agent: *\nAllow: /\n', 'utf8');
 
@@ -127,7 +129,7 @@ function main() {
       if (/\bNick\b/.test(txt)) {
         throw new Error(`Personal name leaked into public dist/${rel}`);
       }
-      if (rel.endsWith('.js') && !rel.startsWith('vendor/') && /\binnerHTML\b|\bouterHTML\b|\beval\s*\(/.test(txt)) {
+      if (rel.endsWith('.js') && /\binnerHTML\b|\bouterHTML\b|\beval\s*\(/.test(txt)) {
         throw new Error(`Unsafe HTML/eval sink found in dist/${rel}`);
       }
       if (rel.endsWith('.css') && /url\(\s*['"]?\/(?!\/)/.test(txt)) {

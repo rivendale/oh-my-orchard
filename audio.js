@@ -449,7 +449,7 @@ export class OrchardAudio {
 
   playVoice(charId, opts = {}) {
     this.unlock();
-    if (this.muted || !this.bank) return false;
+    if (this.muted || !this.bank || !this.bank.hasVoice(charId)) return false;
     this.duckAmbience(0.32, 2.2);
     return this.bank.playVoice(charId, opts);
   }

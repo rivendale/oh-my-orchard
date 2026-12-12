@@ -130,8 +130,10 @@ export class ElevenLabsAudioBank {
   async playSeasonLoop(seasonId, fadeSec = 1.1) {
     const file = this.manifest?.music?.[seasonId];
     if (!file || !this.ctx || !this.musicBus) return false;
+    // A newer play or stop while this file decodes wins: never start a stale season's loop.
+    const req = (this._musicReq = (this._musicReq || 0) + 1);
     const buf = await this._decodeFile(file);
-    if (!buf) return false;
+    if (req !== this._musicReq || !buf) return false;
     const now = this.ctx.currentTime;
     this.stopSeasonLoop(fadeSec * 0.8);
     const src = this.ctx.createBufferSource();
@@ -147,7 +149,12 @@ export class ElevenLabsAudioBank {
     return true;
   }
 
+  hasVoice(charId) {
+    return Boolean(this.manifest?.voices?.[charId]?.length);
+  }
+
   stopSeasonLoop(fadeSec = 0.4) {
+    this._musicReq = (this._musicReq || 0) + 1;
     if (!this.activeMusic || !this.ctx) return;
     const prev = this.activeMusic;
     this.activeMusic = null;

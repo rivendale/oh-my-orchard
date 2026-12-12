@@ -128,7 +128,8 @@ export function normalizeOriginAndHeight(root, targetHeightM = 1.2) {
 async function loadSharedGlb(relPath, targetHeightM) {
   const manifest = await getModelManifest();
   if (!manifest.models || !manifest.models[relPath]) return null;
-  if (!glbCache.has(relPath)) {
+  const key = `${relPath}@${targetHeightM}`;
+  if (!glbCache.has(key)) {
     const p = sharedLoader
       .loadAsync(`./assets/models/${relPath}`)
       .then((gltf) => {
@@ -140,9 +141,9 @@ async function loadSharedGlb(relPath, targetHeightM) {
         return wrapper;
       })
       .catch(() => null);
-    glbCache.set(relPath, p);
+    glbCache.set(key, p);
   }
-  const master = await glbCache.get(relPath);
+  const master = await glbCache.get(key);
   return master ? master.clone(true) : null;
 }
 
@@ -354,6 +355,11 @@ export class Orchard3DDiorama {
     this.clock = new THREE.Clock();
     this.ready = true;
     this.resize();
+    // The canvas changes size when the start modal closes and the HUD reflows, not only on window resize.
+    if (typeof ResizeObserver === 'function') {
+      this.resizeObserver = new ResizeObserver(() => this.resize());
+      this.resizeObserver.observe(this.canvas);
+    }
     this._loadLandmarkBarn();
     this._loop();
     return true;
@@ -431,6 +437,10 @@ export class Orchard3DDiorama {
   setEnabled(on) {
     this.enabled = Boolean(on);
     if (this.canvas) this.canvas.style.opacity = this.enabled ? '1' : '0';
+    if (this.enabled && this.ready && !this.rafId) {
+      this.clock.getDelta();
+      this._loop();
+    }
   }
 
   triggerCelebrate(sec = 1.4) {
@@ -457,10 +467,11 @@ export class Orchard3DDiorama {
 
     // 2. Sync active player farmer Meshy 3D figurine (front-left hero spot!)
     if (charId && charId !== this.activeCharId) {
-      this.activeCharId = charId;
       const fig = await loadSharedGlb(`characters/${charId}.glb`, 1.38);
       if (seq !== this.syncSeq) return;
       if (this.activeCharMesh) this.scene.remove(this.activeCharMesh);
+      this.activeCharMesh = null;
+      this.activeCharId = charId;
       if (fig) {
         fig.position.set(-3.35, 0, 1.85);
         fig.rotation.y = 0.56;
@@ -573,14 +584,21 @@ export class Orchard3DDiorama {
     const w = Math.max(1, Math.floor(rect.width));
     const h = Math.max(1, Math.floor(rect.height));
     this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h;
+    const aspect = w / h;
+    this.camera.aspect = aspect;
+    // The scene is framed for the desktop stage (about 2.2:1) at a 36 degree vertical FOV. On narrower canvases
+    // (phones, tablets) keep that horizontal view, so the farmer at the left edge and the barn stay in frame.
+    const DESIGN_ASPECT = 2.2;
+    const baseHalf = THREE.MathUtils.degToRad(36 / 2);
+    const half = aspect < DESIGN_ASPECT ? Math.atan((Math.tan(baseHalf) * DESIGN_ASPECT) / aspect) : baseHalf;
+    this.camera.fov = Math.min(75, THREE.MathUtils.radToDeg(half * 2));
     this.camera.updateProjectionMatrix();
   }
 
   _loop() {
-    if (!this.ready) return;
+    this.rafId = 0;
+    if (!this.ready || !this.enabled) return;
     this.rafId = window.requestAnimationFrame(() => this._loop());
-    if (!this.enabled) return;
 
     const dt = Math.min(this.clock.getDelta(), 0.05);
     const t = this.clock.getElapsedTime();
@@ -688,6 +706,11 @@ export class Character3DTurntable {
     this.clock = new THREE.Clock();
     this.ready = true;
     this.resize();
+    // The canvas changes size when the start modal closes and the HUD reflows, not only on window resize.
+    if (typeof ResizeObserver === 'function') {
+      this.resizeObserver = new ResizeObserver(() => this.resize());
+      this.resizeObserver.observe(this.canvas);
+    }
     this._loop();
     return true;
   }
@@ -695,6 +718,10 @@ export class Character3DTurntable {
   setVisible(v) {
     this.visible = Boolean(v);
     if (this.visible) this.resize();
+    if (this.visible && this.ready && !this.rafId) {
+      this.clock.getDelta();
+      this._loop();
+    }
   }
 
   async showCharacter(charId) {
@@ -725,9 +752,9 @@ export class Character3DTurntable {
   }
 
   _loop() {
-    if (!this.ready) return;
+    this.rafId = 0;
+    if (!this.ready || !this.visible) return;
     this.rafId = window.requestAnimationFrame(() => this._loop());
-    if (!this.visible) return;
     const dt = Math.min(this.clock.getDelta(), 0.05);
     if (this.model) {
       if (!this.dragging) this.userYaw += dt * 0.62;

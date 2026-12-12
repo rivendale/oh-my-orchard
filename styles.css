@@ -1947,3 +1947,8 @@ html, body {
     font-size: 0.7rem;
   }
 }
+
+/* Without WebGL the 3D spotlight is hidden: give the farmer cards the full width. */
+.start-picker-layout:has(> #char-spotlight.hidden) {
+  grid-template-columns: 1fr;
+}
