@@ -21,6 +21,12 @@ const AUDIO_DIR = process.env.OMO2_AUDIO_DIR || path.join(HOME, 'review', 'omo2'
 // Confirmed licensed ElevenLabs character voice picks (only owner-approved picks ship!)
 const CONFIRMED_VOICES = {
   'banker-cat': ['voice-banker-cat-daniel.ogg'],
+  // Nick 12-12 "you pick": desktop chose these from the auditions (morning-picks section 2).
+  'wise-owl': ['voice-wise-owl-george.ogg'],
+  'early-bird': ['voice-early-bird-jessica.ogg'],
+  'trader-fox': ['voice-trader-fox-callum.ogg'],
+  'lucky-dog': ['voice-lucky-dog-charlie.ogg'],
+  'worker-bee': ['voice-worker-bee-laura.ogg'],
 };
 
 function findThreeRoot() {
