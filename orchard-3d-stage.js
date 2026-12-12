@@ -12,6 +12,38 @@
  */
 import * as THREE from './vendor/three/three.module.js';
 import { GLTFLoader } from './vendor/three/GLTFLoader.js';
+import { mergeGeometries } from './vendor/three/BufferGeometryUtils.js';
+
+const EXPOSURE = 1;
+const SHADOW_SIZE = 2048;
+const SHADOW_NORMAL_BIAS = 0.018;
+const SHADOW_RADIUS = 2;
+const SHADOW_CAMERA = { left: -4.8, right: 7.4, bottom: -4, top: 8.2, near: 6, far: 20 };
+const CONTACT = { size: 128, diameter: 1.14, lift: 0.004, ink: 'rgba(39,22,12,0.62)', fade: 'rgba(39,22,12,0)' };
+const FARMER = { x: -3.35, z: 1.85, clearance: 0.4 };
+const BED = { count: 16, initial: 12, rimBands: 1, radius: 0.46, height: 0.04, segments: 40, bands: 6, rim: 0.035, edge: 0.012, border: 0x3a2a1e };
+const SOIL = { size: 256, seed: 7363, loam: '#5e412d', ridge: '#7d5a3d', trough: '#3b281c',
+  rows: 7, width: 6, bend: 16, grains: 7000, fleck: 3, light: '#e8c99a30', dark: '#1e120c60' };
+const STAKE = { width: 0.06, height: 0.23, depth: 0.04, back: -0.36, wood: 0xbc8249 };
+const SCATTER = { seed: 363, cap: 360, attempts: 12, clearance: 0.2, halfWidth: 6, back: -2.2, front: 3.4,
+  grassEnd: 286, flowerEnd: 344, minScale: 0.7, scaleRange: 0.6 };
+// Conservative world bounds including the rotated barn and the full Bézier control hull + half stroke.
+const BARN = { left: -6.1, right: -2.6, back: -5.3, front: -1.8 };
+const LANE = { back: -3.8, front: -1.25 };
+const GRASS = [0xcacaca, 0xffffff, 0xaaaaaa];
+const GRASS_TINT = 0x92bb50;
+const FROST = 0xd4eaf1;
+const FLOWERS = [0xfffdf0, 0xffd34e, 0xff90b4];
+const STONES = [0x908475, 0xbab0a0];
+const PLANTS = { size: 64, grassWidth: 0.18, grassHeight: 0.14, flowerWidth: 0.12, flowerHeight: 0.19,
+  alpha: 0.42, blades: [[16, 3, 18], [32, 26, 2], [46, 62, 13]], bladeWidth: 6,
+  stem: '#69913e', stemWidth: 5, petals: 5, center: 18, petalOffset: 11, petalRadius: 8, white: '#ffffff', pollen: '#efa333' };
+const ROCK = { radius: 0.09, flatten: 0.58 };
+const WIND = { translationColumn: 3, speed: 1.6, amplitude: 0.16, frequency: 1.3 };
+const HALF = 0.5;
+const TURN = Math.PI * 2;
+const GROUND_ROTATION = -Math.PI / 2;
+const LCG = { multiplier: 1664525, increment: 1013904223, modulus: 4294967296 };
 
 const SEASON_THEMES = {
   spring: {
@@ -24,9 +56,9 @@ const SEASON_THEMES = {
     path: '#c9a875',
     hemiSky: 0xfff7e2,
     hemiGround: 0x5c8040,
-    hemiInt: 1.05,
+    hemiInt: 0.7,
     keyColor: 0xfff1cc,
-    keyInt: 1.55,
+    keyInt: 2.15,
     moteColor: 0xfff6d2,
   },
   summer: {
@@ -39,9 +71,9 @@ const SEASON_THEMES = {
     path: '#d2b27c',
     hemiSky: 0xeaf6ff,
     hemiGround: 0x527d36,
-    hemiInt: 1.1,
+    hemiInt: 0.73,
     keyColor: 0xfff5cc,
-    keyInt: 1.7,
+    keyInt: 2.35,
     moteColor: 0xfff2a8,
   },
   autumn: {
@@ -54,9 +86,9 @@ const SEASON_THEMES = {
     path: '#b88f5c',
     hemiSky: 0xffe4be,
     hemiGround: 0x7d582d,
-    hemiInt: 0.98,
+    hemiInt: 0.65,
     keyColor: 0xffcd85,
-    keyInt: 1.6,
+    keyInt: 2.2,
     moteColor: 0xe88b3a,
   },
   winter: {
@@ -69,9 +101,9 @@ const SEASON_THEMES = {
     path: '#b4a595',
     hemiSky: 0xe4f1ff,
     hemiGround: 0x8ea3b8,
-    hemiInt: 1.15,
+    hemiInt: 0.82,
     keyColor: 0xf4f8ff,
-    keyInt: 1.35,
+    keyInt: 2.05,
     moteColor: 0xffffff,
   },
 };
@@ -238,6 +270,150 @@ const CAMERA_PRESETS = {
   closeup: { pos: [-1.15, 2.35, 5.15], look: [-0.35, 0.78, 0.45] },
 };
 
+function slotToWorld(slot, expanded = false) {
+  const cols = 4;
+  const r = Math.floor(slot / cols);
+  const c = slot % cols;
+  const x = (c - 1.5) * 1.48 + (r % 2 === 1 ? 0.14 : -0.06);
+  const zStart = expanded ? -1.45 : -1.05;
+  const zStep = expanded ? 1.15 : 1.32;
+  const z = zStart + r * zStep;
+  return { x, z };
+}
+
+function seededRandom(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state * LCG.multiplier + LCG.increment) % LCG.modulus;
+    return state / LCG.modulus;
+  };
+}
+
+export function scatterMeadow(seed = SCATTER.seed, count = SCATTER.cap) {
+  const random = seededRandom(seed);
+  const beds = [false, true].flatMap(expanded =>
+    Array.from({ length: BED.count }, (_, slot) => slotToWorld(slot, expanded)));
+  const points = [];
+  const limit = Math.min(SCATTER.cap, Math.floor(count));
+  for (let attempt = 0; attempt < limit * SCATTER.attempts && points.length < limit; attempt++) {
+    const x = (random() - HALF) * SCATTER.halfWidth / HALF;
+    const z = SCATTER.back + random() * (SCATTER.front - SCATTER.back);
+    if (x >= BARN.left && x <= BARN.right && z >= BARN.back && z <= BARN.front) continue;
+    if (z >= LANE.back && z <= LANE.front) continue;
+    if (Math.hypot(x - FARMER.x, z - FARMER.z) < FARMER.clearance) continue;
+    if (beds.some(b => Math.hypot(x - b.x, z - b.z) <= BED.radius + SCATTER.clearance)) continue;
+    const kind = points.length < SCATTER.grassEnd ? 'grass' : points.length < SCATTER.flowerEnd ? 'flower' : 'stone';
+    points.push({ kind, x, z, yaw: random() * TURN, scale: SCATTER.minScale + random() * SCATTER.scaleRange, shade: random() });
+  }
+  return points;
+}
+
+function paintedTexture(size, paint) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  paint(canvas.getContext('2d'), size);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function paintContact(ctx, size) {
+  const r = size * HALF;
+  const gradient = ctx.createRadialGradient(r, r, 0, r, r, r);
+  gradient.addColorStop(0, CONTACT.ink);
+  gradient.addColorStop(1, CONTACT.fade);
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, size, size);
+}
+
+function paintSoil(ctx, size) {
+  const random = seededRandom(SOIL.seed);
+  ctx.fillStyle = SOIL.loam;
+  ctx.fillRect(0, 0, size, size);
+  ctx.lineWidth = SOIL.width;
+  for (let row = 0; row < SOIL.rows; row++) {
+    const y = (row + HALF) * size / SOIL.rows;
+    const bend = random() * SOIL.bend;
+    for (const [offset, color] of [[0, SOIL.trough], [SOIL.width, SOIL.ridge]]) {
+      ctx.strokeStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(0, y + offset);
+      ctx.quadraticCurveTo(size * HALF, y + offset + bend, size, y + offset);
+      ctx.stroke();
+    }
+  }
+  for (let i = 0; i < SOIL.grains; i++) {
+    ctx.fillStyle = random() < HALF ? SOIL.dark : SOIL.light;
+    ctx.fillRect(random() * size, random() * size, SOIL.fleck, SOIL.fleck);
+  }
+}
+
+function bedSurface(inner, outer, bands) {
+  const geo = new THREE.RingGeometry(inner, outer, BED.segments, bands);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const radius = Math.hypot(pos.getX(i), pos.getY(i));
+    const top = BED.radius - BED.rim;
+    const slope = radius / top;
+    const height = radius > top
+      ? BED.edge * (BED.radius - radius) / BED.rim
+      : BED.height - (BED.height - BED.edge) * slope * slope;
+    pos.setZ(i, height);
+  }
+  geo.rotateX(GROUND_ROTATION);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function paintPlant(ctx, size, flower) {
+  const mid = size * HALF;
+  ctx.fillStyle = PLANTS.white;
+  if (!flower) {
+    for (const [base, tip, height] of PLANTS.blades) {
+      ctx.beginPath();
+      ctx.moveTo(base - PLANTS.bladeWidth, size);
+      ctx.lineTo(tip, height);
+      ctx.lineTo(base + PLANTS.bladeWidth, size);
+      ctx.fill();
+    }
+    return;
+  }
+  ctx.fillStyle = PLANTS.stem;
+  ctx.fillRect(mid - PLANTS.stemWidth * HALF, PLANTS.center, PLANTS.stemWidth, size);
+  function dot(x, y, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, PLANTS.petalRadius, 0, TURN);
+    ctx.fill();
+  }
+  for (let i = 0; i < PLANTS.petals; i++) {
+    const angle = TURN * i / PLANTS.petals;
+    dot(mid + Math.cos(angle) * PLANTS.petalOffset, PLANTS.center + Math.sin(angle) * PLANTS.petalOffset, PLANTS.white);
+  }
+  dot(mid, PLANTS.center, PLANTS.pollen);
+}
+
+function crossedPlanes(width, height) {
+  const a = new THREE.PlaneGeometry(width, height).translate(0, height * HALF, 0);
+  const b = a.clone().rotateY(GROUND_ROTATION);
+  const merged = mergeGeometries([a, b]);
+  a.dispose();
+  b.dispose();
+  return merged;
+}
+
+function addWind(material, time) {
+  material.onBeforeCompile = shader => {
+    shader.uniforms.meadowTime = time;
+    shader.vertexShader = `uniform float meadowTime;
+      ${shader.vertexShader}`.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      transformed.x += position.y * ${WIND.amplitude} *
+        sin(meadowTime * ${WIND.speed} + instanceMatrix[${WIND.translationColumn}].x * ${WIND.frequency} + instanceMatrix[${WIND.translationColumn}].z);
+    `);
+  };
+}
+
 export class Orchard3DDiorama {
   constructor(canvas) {
     this.canvas = canvas;
@@ -274,7 +450,7 @@ export class Orchard3DDiorama {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.2;
+    this.renderer.toneMappingExposure = EXPOSURE;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -295,14 +471,11 @@ export class Orchard3DDiorama {
     this.key = new THREE.DirectionalLight(theme.keyColor, theme.keyInt);
     this.key.position.set(5.5, 9.0, 6.0);
     this.key.castShadow = true;
-    this.key.shadow.mapSize.set(1024, 1024);
-    this.key.shadow.camera.near = 1;
-    this.key.shadow.camera.far = 26;
-    this.key.shadow.camera.left = -8;
-    this.key.shadow.camera.right = 8;
-    this.key.shadow.camera.top = 7;
-    this.key.shadow.camera.bottom = -6;
-    this.key.shadow.bias = -0.0005;
+    this.key.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
+    Object.assign(this.key.shadow.camera, SHADOW_CAMERA);
+    this.key.shadow.camera.updateProjectionMatrix();
+    this.key.shadow.normalBias = SHADOW_NORMAL_BIAS;
+    this.key.shadow.radius = SHADOW_RADIUS;
 
     this.fill = new THREE.DirectionalLight(0xd9ecff, 0.45);
     this.fill.position.set(-5.0, 3.2, -3.0);
@@ -352,11 +525,15 @@ export class Orchard3DDiorama {
     this.motes = new THREE.Points(moteGeo, this.moteMat);
     this.scene.add(this.motes);
 
-    // Static plot soil rings (16 slots: 4x4 grid matching plots-layer!)
+    // Shared plot beds and seasonal meadow instances.
     this.plotsGroup = new THREE.Group();
     this.structsGroup = new THREE.Group();
     this.scene.add(this.plotsGroup, this.structsGroup);
-    this._createSoilPads();
+    this._createDressing();
+    this.onPageHide = event => {
+      if (!event.persisted) this.dispose();
+    };
+    window.addEventListener('pagehide', this.onPageHide);
 
     this.clock = new THREE.Clock();
     this.ready = true;
@@ -371,35 +548,108 @@ export class Orchard3DDiorama {
     return true;
   }
 
-  _slotToWorld(slot, expanded = false) {
-    const cols = 4;
-    const r = Math.floor(slot / cols);
-    const c = slot % cols;
-    const x = (c - 1.5) * 1.48 + (r % 2 === 1 ? 0.14 : -0.06);
-    const zStart = expanded ? -1.45 : -1.05;
-    const zStep = expanded ? 1.15 : 1.32;
-    const z = zStart + r * zStep;
-    return { x, z };
+  _slotToWorld(slot, expanded) {
+    return slotToWorld(slot, expanded);
   }
 
-  _createSoilPads() {
-    this.soilPads = [];
-    const padGeo = new THREE.CircleGeometry(0.46, 20);
-    const padMat = new THREE.MeshStandardMaterial({
-      color: 0x6e4f2c,
-      roughness: 0.96,
-      metalness: 0.0,
-      transparent: true,
-      opacity: 0.42,
+  _createDressing() {
+    this.resources = new Set();
+    const own = resource => {
+      this.resources.add(resource);
+      return resource;
+    };
+    const contactGeo = own(new THREE.PlaneGeometry(CONTACT.diameter, CONTACT.diameter).rotateX(GROUND_ROTATION));
+    const contactMat = own(new THREE.MeshBasicMaterial({
+      map: own(paintedTexture(CONTACT.size, paintContact)), transparent: true, depthWrite: false,
+    }));
+    this.farmerContact = new THREE.Mesh(contactGeo, contactMat);
+    this.farmerContact.visible = false;
+    this.scene.add(this.farmerContact);
+
+    const top = BED.radius - BED.rim;
+    const bedGeo = own(bedSurface(0, top, BED.bands));
+    const bedMat = own(new THREE.MeshStandardMaterial({ map: own(paintedTexture(SOIL.size, paintSoil)) }));
+    const rimGeo = own(bedSurface(top, BED.radius, BED.rimBands));
+    const rimMat = own(new THREE.MeshStandardMaterial({ color: BED.border }));
+    const stakeGeo = own(new THREE.BoxGeometry(STAKE.width, STAKE.height, STAKE.depth));
+    const stakeMat = own(new THREE.MeshStandardMaterial({ color: STAKE.wood }));
+    this.soilPads = Array.from({ length: BED.count }, () => {
+      const pad = new THREE.Mesh(bedGeo, bedMat);
+      pad.receiveShadow = true;
+      pad.visible = false;
+      pad.stake = new THREE.Mesh(stakeGeo, stakeMat);
+      pad.stake.position.set(0, STAKE.height * HALF, STAKE.back);
+      pad.stake.castShadow = true;
+      pad.contact = new THREE.Mesh(contactGeo, contactMat);
+      pad.contact.position.y = BED.height + CONTACT.lift;
+      pad.contact.visible = false;
+      pad.add(new THREE.Mesh(rimGeo, rimMat), pad.stake, pad.contact);
+      this.plotsGroup.add(pad);
+      return pad;
     });
-    for (let s = 0; s < 16; s++) {
-      const m = new THREE.Mesh(padGeo, padMat);
-      m.rotation.x = -Math.PI / 2;
-      m.position.y = 0.015;
-      m.receiveShadow = true;
-      this.plotsGroup.add(m);
-      this.soilPads.push(m);
+
+    this.windTime = { value: 0 };
+    this.batches = {};
+    const points = scatterMeadow();
+    const transform = new THREE.Object3D();
+    const color = new THREE.Color();
+    for (const [kind, palette] of Object.entries({ grass: GRASS, flower: FLOWERS, stone: STONES })) {
+      const instances = points.filter(p => p.kind === kind);
+      let geometry, material;
+      if (kind === 'stone') {
+        geometry = new THREE.DodecahedronGeometry(ROCK.radius).scale(1, ROCK.flatten, 1);
+        material = new THREE.MeshStandardMaterial();
+      } else {
+        const flower = kind === 'flower';
+        geometry = crossedPlanes(PLANTS[kind + 'Width'], PLANTS[kind + 'Height']);
+        material = new THREE.MeshStandardMaterial({
+          map: own(paintedTexture(PLANTS.size, (ctx, size) => paintPlant(ctx, size, flower))),
+          alphaTest: PLANTS.alpha, side: THREE.DoubleSide,
+        });
+        if (!flower) {
+          material.color.setHex(GRASS_TINT);
+          addWind(material, this.windTime);
+        }
+      }
+      const mesh = own(new THREE.InstancedMesh(own(geometry), own(material), instances.length));
+      instances.forEach(({ x, z, yaw, scale, shade }, index) => {
+        transform.position.set(x, 0, z);
+        transform.rotation.y = yaw;
+        transform.scale.setScalar(scale);
+        transform.updateMatrix();
+        mesh.setMatrixAt(index, transform.matrix);
+        mesh.setColorAt(index, color.setHex(palette[Math.floor(shade * palette.length)]));
+      });
+      mesh.receiveShadow = true;
+      this.batches[kind] = mesh;
+      this.scene.add(mesh);
     }
+  }
+
+  dispose() {
+    if (!this.ready) return;
+    this.ready = false;
+    this.syncSeq++;
+    if (this.rafId) window.cancelAnimationFrame(this.rafId);
+    if (this.onPageHide) window.removeEventListener('pagehide', this.onPageHide);
+    this.resizeObserver?.disconnect();
+    this.scene.background.dispose();
+    this.meadowMat.map?.dispose();
+    this.meadowMat.dispose();
+    this.moteMat.dispose();
+    this.ground?.geometry.dispose();
+    this.motes?.geometry.dispose();
+    this.key.shadow.dispose();
+    // Cached GLB clones share their resources with the character turntable.
+    this.fence?.traverse(obj => {
+      if (obj.isMesh) {
+        this.resources.add(obj.geometry);
+        this.resources.add(obj.material);
+      }
+    });
+    for (const resource of this.resources) resource.dispose();
+    this.resources.clear();
+    this.renderer?.dispose();
   }
 
   async _loadLandmarkBarn() {
@@ -415,7 +665,11 @@ export class Orchard3DDiorama {
     if (!this.ready || seasonId === this.seasonId) return;
     this.seasonId = seasonId;
     const t = SEASON_THEMES[seasonId] || SEASON_THEMES.spring;
+    this.scene.background.dispose();
     this.scene.background = makeSkyTexture(t);
+    const winter = seasonId === 'winter';
+    this.batches.flower.visible = !winter;
+    this.batches.grass.material.color.setHex(winter ? FROST : GRASS_TINT);
     this.scene.fog.color.setHex(t.fog);
     this.hemi.color.setHex(t.hemiSky);
     this.hemi.groundColor.setHex(t.hemiGround);
@@ -465,11 +719,17 @@ export class Orchard3DDiorama {
     this.expanded = Boolean(expanded);
 
     // 1. Sync soil pad layout
-    const visibleSlots = expanded ? 16 : 12;
-    for (let s = 0; s < 16; s++) {
+    const visibleSlots = expanded ? BED.count : BED.initial;
+    const nextSlotMap = new Map();
+    for (const g of groves || []) {
+      if (g.slot < visibleSlots && !nextSlotMap.has(g.slot)) nextSlotMap.set(g.slot, g);
+    }
+    for (let s = 0; s < BED.count; s++) {
       const p = this._slotToWorld(s, expanded);
       this.soilPads[s].visible = s < visibleSlots;
-      this.soilPads[s].position.set(p.x, 0.015, p.z);
+      this.soilPads[s].position.set(p.x, 0, p.z);
+      this.soilPads[s].stake.visible = !nextSlotMap.has(s);
+      this.soilPads[s].contact.visible = nextSlotMap.has(s);
     }
 
     // 2. Sync active player farmer Meshy 3D figurine (front-left hero spot!)
@@ -479,22 +739,17 @@ export class Orchard3DDiorama {
       if (this.activeCharMesh) this.scene.remove(this.activeCharMesh);
       this.activeCharMesh = null;
       this.activeCharId = charId;
+      this.farmerContact.visible = Boolean(fig);
       if (fig) {
-        fig.position.set(-3.35, 0, 1.85);
+        fig.position.set(FARMER.x, 0, FARMER.z);
         fig.rotation.y = 0.56;
+        this.farmerContact.position.set(fig.position.x, CONTACT.lift, fig.position.z);
         this.activeCharMesh = fig;
         this.scene.add(fig);
       }
     }
 
     // 3. Sync planted fruit trees across meadow plots
-    const nextSlotMap = new Map();
-    for (const g of groves || []) {
-      if (g.slot < visibleSlots && !nextSlotMap.has(g.slot)) {
-        nextSlotMap.set(g.slot, g);
-      }
-    }
-
     // Remove cleared/swapped plots
     for (const [slot, entry] of [...this.plotEntries.entries()]) {
       const cur = nextSlotMap.get(slot);
@@ -515,6 +770,7 @@ export class Orchard3DDiorama {
         const treeModel = (await loadSharedGlb(`trees/${g.fruitId}.glb`, 1.52)) || createTreeSpriteFallback(g.fruitId);
         if (seq !== this.syncSeq) return;
         treeModel.rotation.y = ((slot * 1.13) % 0.7) - 0.35;
+        treeModel.position.y = BED.height;
         group.add(treeModel);
 
         // Subtle storm hazard ring around base
@@ -663,6 +919,8 @@ export class Orchard3DDiorama {
 
     const dt = Math.min(this.clock.getDelta(), 0.05);
     const t = this.clock.getElapsedTime();
+
+    this.windTime.value = t;
 
     // Smooth camera preset easing
     this.camera.position.lerp(this.targetCamPos, Math.min(1, dt * 4.5));
