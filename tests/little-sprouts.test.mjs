@@ -247,3 +247,80 @@ check('open play requires five full baskets for the next picnic', api => {
     assert.equal(s.step, i === 4 ? 'picnic' : 'plant');
   }
 });
+
+// Use Three's visibility traversal, since a falsy flag can still render a model.
+async function treeFrame(meadow) {
+  const { Group } = await import('../vendor/three/three.core.js');
+  const group = new Group();
+  const host = { clientWidth: 1366, clientHeight: 640, append() {} };
+  let frame, scene;
+  const stage = {
+    sproutPlot(update) {
+      frame = update;
+      const loaded = new Set();
+      return {
+        group, place() {},
+        load(path) {
+          const model = new Group();
+          if (path.startsWith('trees/')) {
+            model.name = (loaded.has(path) ? 'other-' : '') + path.slice(6, -4);
+            loaded.add(path);
+          }
+          return model;
+        },
+      };
+    },
+  };
+  globalThis.document = { createElement: () => ({ querySelector() {}, replaceChildren() {} }) };
+  try {
+    scene = meadow(stage, host);
+  } finally {
+    delete globalThis.document;
+  }
+  await Promise.resolve();
+  const visible = () => {
+    const keys = [];
+    group.traverseVisible(model => { if (model.name) keys.push(model.name); });
+    return keys;
+  };
+  assert.deepEqual(visible(), [], 'trees hidden on load');
+  return state => {
+    scene.show(state);
+    frame(0);
+    return visible();
+  };
+}
+
+check('no visible tree before a correct choice', async ({ meadow, start, tap, interact }) => {
+  const frame = await treeFrame(meadow);
+  const friend = tap(start(), 'early-bird');
+  assert.deepEqual(frame(friend), []);
+  const plant = tap(friend, 'play', () => 0);
+  assert.deepEqual(frame(plant), []);
+  assert.deepEqual(frame(interact(plant, 'orange')), []);
+});
+
+check('only the planted tree renders through each step until open play',
+  async ({ meadow, start, tap, interact, settle }) => {
+    const frame = await treeFrame(meadow);
+    let s = tap(start(), 'play', () => 0);
+    for (const sky of ['sun', 'cloud', 'goose-a', 'sun', 'cloud']) {
+      const chosen = s.fruit;
+      const actions = [chosen, 'pat', 'pat', 'water', 'water', 'water', sky];
+      if (sky === 'goose-a') actions.push('goose-b');
+      for (const id of [...actions, 'left', 'top', 'right']) {
+        s = interact(s, id);
+        assert.deepEqual(frame(s), [chosen], s.step + ' after ' + id);
+        s = settle(s, 2000, true);
+        assert.deepEqual(frame(s), id === 'right' ? [] : [chosen]);
+      }
+    }
+    assert.equal(s.step, 'picnic');
+  });
+
+check('open play renders both planted trees', async ({ meadow, interact, selectPlot, ...api }) => {
+  const frame = await treeFrame(meadow);
+  const first = interact(replay(api), 'pear');
+  assert.deepEqual(frame(first), ['pear']);
+  assert.deepEqual(frame(interact(selectPlot(first, 1), 'olive')).sort(), ['olive', 'other-pear']);
+});

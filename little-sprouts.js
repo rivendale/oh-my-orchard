@@ -336,7 +336,7 @@ function treeSize(host, state) {
   return Math.min(host.clientHeight * .34, host.clientWidth * (state.open ? .39 : .66));
 }
 
-function meadow(stage, host) {
+export function meadow(stage, host) {
   const models = new Map();
   const layer = element('div', 'sprout-models');
   host.append(layer);
@@ -352,8 +352,9 @@ function meadow(stage, host) {
       const selected = key === state.friend;
       const index = friends.indexOf(key);
       const tree = !friend && (key.startsWith('other-') ? state.other : state);
+      // Three.js only skips literal false. The other plot is absent until open play.
       model.visible = friend ? lineup || selected :
-        !lineup && tree && tree.fruit === key.replace('other-', '') && tree.pats != null;
+        !lineup && tree?.fruit === key.replace('other-', '') && tree.pats != null;
       if (!model.visible) continue;
       if (friend) {
         const row = narrow && index >= 4;
