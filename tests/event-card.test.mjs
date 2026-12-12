@@ -58,6 +58,18 @@ test('rows put the human first and separate storm cost from harvest', async () =
   assert.equal(rows[1].human, false);
 });
 
+test('Sunny row shows the bonus without ordinary harvest or extra work', async () => {
+  const { eventRows } = await import('../event-card.js');
+  const state = engine.createGame({ seed: 8, pace: 'endless' });
+  const player = state.players[0];
+  player.groves = [{ id: 'c', fruitId: 'cherry' }];
+  player.extraWork = true;
+  const { results } = play(state, 'sunny');
+  const bonus = results[0].receipt.sunnyBonus;
+  assert.ok(bonus > 0);
+  assert.equal(eventRows(results)[0].delta, bonus);
+});
+
 test('strip tracks settlements including spending, caps at eight and survives resume', () => {
   const { state } = lightning();
   assert.deepEqual(state.roundHistory, [{ round: 1, status: 'hit', delta: -5 }]);
