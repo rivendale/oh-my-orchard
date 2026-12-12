@@ -21,9 +21,9 @@ const SHADOW_RADIUS = 2;
 const SHADOW_CAMERA = { left: -4.8, right: 7.4, bottom: -4, top: 8.2, near: 6, far: 20 };
 const CONTACT = { size: 128, diameter: 1.14, lift: 0.004, ink: 'rgba(39,22,12,0.62)', fade: 'rgba(39,22,12,0)' };
 const FARMER = { x: -3.35, z: 1.85, clearance: 0.4 };
-const BED = { count: 16, initial: 12, rimBands: 1, radius: 0.46, height: 0.04, segments: 40, bands: 6, rim: 0.035, edge: 0.012, border: 0x503222 };
-const SOIL = { size: 256, seed: 7363, loam: '#885637', ridge: '#ba8151', trough: '#603923',
-  rows: 5, width: 9, bend: 12, grains: 4500, fleck: 3, light: '#ffe2ad40', dark: '#351d1650' };
+const BED = { count: 16, initial: 12, rimBands: 1, radius: 0.46, height: 0.04, segments: 40, bands: 6, rim: 0.035, edge: 0.012, border: 0x3a2a1e };
+const SOIL = { size: 256, seed: 7363, loam: '#5e412d', ridge: '#7d5a3d', trough: '#3b281c',
+  rows: 7, width: 6, bend: 16, grains: 7000, fleck: 3, light: '#e8c99a30', dark: '#1e120c60' };
 const STAKE = { width: 0.06, height: 0.23, depth: 0.04, back: -0.36, wood: 0xbc8249 };
 const SCATTER = { seed: 363, cap: 360, attempts: 12, clearance: 0.2, halfWidth: 6, back: -2.2, front: 3.4,
   grassEnd: 286, flowerEnd: 344, minScale: 0.7, scaleRange: 0.6 };
