@@ -15,7 +15,28 @@ import { GLTFLoader } from './vendor/three/GLTFLoader.js';
 import { mergeGeometries } from './vendor/three/BufferGeometryUtils.js';
 
 const EXPOSURE = 1;
-const SHADOW_SIZE = 2048;
+const SAMPLE_COUNT = 120;
+const LAST_TIER = 3;
+const PARTICLE_CAP = 400;
+
+export function tierSettings(tier) {
+  return {
+    post: tier === 0,
+    shadow: tier < 2 ? 2048 : 1024,
+    particles: tier < LAST_TIER ? PARTICLE_CAP : PARTICLE_CAP / 2,
+  };
+}
+
+export function nextTier(tier, samples, override) {
+  if (override === 'high') return 0;
+  if (override === 'low') return LAST_TIER;
+  if (samples.length < SAMPLE_COUNT) return tier;
+  const sorted = samples.slice(0, SAMPLE_COUNT).sort((a, b) => a - b);
+  const mid = SAMPLE_COUNT / 2;
+  const median = (sorted[mid - 1] + sorted[mid]) / 2;
+  return median > 20 ? Math.min(tier + 1, LAST_TIER) : tier;
+}
+
 const SHADOW_NORMAL_BIAS = 0.018;
 const SHADOW_RADIUS = 2;
 const SHADOW_CAMERA = { left: -4.8, right: 7.4, bottom: -4, top: 8.2, near: 6, far: 20 };
@@ -50,37 +71,38 @@ const SEASON_THEMES = {
     skyTop: '#a8d8f8',
     skyMid: '#e6f4dc',
     skyBot: '#f8efd4',
-    fog: 0xeaf2dc,
+    hills: '#a5bfaa', treeline: '#658e79',
+    particle: 'petal', tint: 0xf7c6d4, speed: 0.44, size: 0.064,
     grassA: '#6fa44c',
     grassB: '#86ba5b',
     path: '#c9a875',
     hemiSky: 0xfff7e2,
     hemiGround: 0x5c8040,
     hemiInt: 0.7,
-    keyColor: 0xfff1cc,
+    keyColor: 0xffd49c,
     keyInt: 2.15,
-    moteColor: 0xfff6d2,
   },
   summer: {
     skyTop: '#7dc4f6',
     skyMid: '#d5f0ff',
     skyBot: '#f9f1d0',
-    fog: 0xe6f2dc,
+    hills: '#8bb8ba', treeline: '#477f72',
+    particle: 'pollen', tint: 0xffeb8d, speed: 0.13, size: 0.034,
     grassA: '#5f9c3f',
     grassB: '#7ab64d',
     path: '#d2b27c',
     hemiSky: 0xeaf6ff,
     hemiGround: 0x527d36,
     hemiInt: 0.73,
-    keyColor: 0xfff5cc,
+    keyColor: 0xffdfa9,
     keyInt: 2.35,
-    moteColor: 0xfff2a8,
   },
   autumn: {
     skyTop: '#c4a482',
     skyMid: '#f2d7b0',
     skyBot: '#f7e0be',
-    fog: 0xefd7b6,
+    hills: '#cc9174', treeline: '#995e43',
+    particle: 'leaf', tint: 0xf68227, speed: 0.63, size: 0.105,
     grassA: '#9d8942',
     grassB: '#b99c4a',
     path: '#b88f5c',
@@ -89,24 +111,28 @@ const SEASON_THEMES = {
     hemiInt: 0.65,
     keyColor: 0xffcd85,
     keyInt: 2.2,
-    moteColor: 0xe88b3a,
   },
   winter: {
     skyTop: '#9cb7d4',
     skyMid: '#dce9f4',
     skyBot: '#eff4f8',
-    fog: 0xdfe9f2,
+    hills: '#a2b7d1', treeline: '#687f99',
+    particle: 'snow', tint: 0xffffff, speed: 0.55, size: 0.053,
     grassA: '#cfdce3',
     grassB: '#e4edf2',
     path: '#b4a595',
     hemiSky: 0xe4f1ff,
     hemiGround: 0x8ea3b8,
     hemiInt: 0.82,
-    keyColor: 0xf4f8ff,
+    keyColor: 0xffe3c6,
     keyInt: 2.05,
-    moteColor: 0xffffff,
   },
 };
+
+export function seasonPalette(id) {
+  const theme = Object.hasOwn(SEASON_THEMES, id) ? SEASON_THEMES[id] : SEASON_THEMES.spring;
+  return { ...theme, fog: parseInt(theme.skyBot.slice(1), 16) };
+}
 
 // Shared model cache across Orchard3DDiorama & Character3DTurntable so each GLB downloads once.
 let manifestPromise = null;
@@ -217,18 +243,140 @@ function makePaintedMeadowTexture(theme) {
 
 function makeSkyTexture(theme) {
   const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 256;
+  c.width = 2048;
+  c.height = 1024;
   const ctx = c.getContext('2d');
-  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  const random = seededRandom(367);
+  // Both cameras look down. The meadow ridge cuts across the upper fifth.
+  const g = ctx.createLinearGradient(0, 0, 0, 205);
   g.addColorStop(0, theme.skyTop);
-  g.addColorStop(0.55, theme.skyMid);
+  g.addColorStop(0.68, theme.skyMid);
   g.addColorStop(1, theme.skyBot);
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 256);
+  ctx.fillRect(0, 0, c.width, c.height);
+
+  function wash(x, y, w, h, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(w, h);
+    const brush = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    brush.addColorStop(0, color);
+    brush.addColorStop(1, '#fffcf200');
+    ctx.fillStyle = brush;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+  }
+  for (let i = 0; i < 9; i++) {
+    const x = random() * c.width, y = 16 + random() * 90;
+    for (let j = -3; j <= 3; j++) {
+      wash(x + j * 36, y + random() * 12, 95, 36 - 6 * Math.abs(j), '#fffaf0aa');
+    }
+  }
+  wash(1590, 75, 240, 200, '#ffda90');
+  wash(1590, 75, 90, 80, '#fff5be');
+  ctx.fillStyle = '#fffde2';
+  ctx.beginPath();
+  ctx.arc(1590, 75, 32, 0, TURN);
+  ctx.fill();
+
+  ctx.fillStyle = theme.hills;
+  ctx.beginPath();
+  ctx.moveTo(0, c.height);
+  for (let x = 0; x <= c.width; x += 4) {
+    ctx.lineTo(x, 139 + 28 * Math.sin(x / 127) + 11 * Math.cos(x / 53));
+  }
+  ctx.lineTo(c.width, c.height);
+  ctx.fill();
+  ctx.fillStyle = theme.treeline;
+  for (let x = -10; x < c.width + 15; x += 9) {
+    const y = 185 + 14 * Math.cos(x / 90) - random() * 17;
+    ctx.fillRect(x - 6, y, 12, c.height - y);
+    ctx.beginPath();
+    if (random() < 0.3) {
+      ctx.moveTo(x - 12, y + 5);
+      ctx.lineTo(x, y - 26 - random() * 18);
+      ctx.lineTo(x + 12, y + 5);
+    } else {
+      ctx.arc(x, y, 10 + random() * 8, 0, TURN);
+    }
+    ctx.fill();
+  }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+// A unit at depth d projects to height * projectionY / (2 * d) CSS pixels.
+export function particleSizeLimit(height, projectionY) {
+  return 12 * 2 / (height * projectionY);
+}
+
+// One draw call. Instance translations seed independent billboard trajectories.
+function makeParticles(time) {
+  const material = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: {
+      time, speed: {value: 0}, size: {value: 0}, tint: {value: new THREE.Color()},
+      shape: {value: 0}, sizeLimit: {value: 0},
+    },
+    vertexShader: `
+      uniform float time, speed, size, sizeLimit;
+      uniform int shape;
+      varying vec2 vUv;
+      void main() {
+        vUv = uv * 2.0 - 1.0;
+        vec3 center = instanceMatrix[3].xyz;
+        float seed = center.x * 11.0 + center.z;
+        float phase = seed + time * (1.1 + 0.5 * sin(seed));
+        center.y = mod(center.y - time * speed * (1.0 + 0.25 * cos(seed)), 4.5);
+        center.x += 0.45 * sin(phase * 0.7) + 0.2 * sin(time);
+        vec4 view = modelViewMatrix * vec4(center, 1.0);
+        float c = cos(phase), s = sin(phase);
+        float diameter = min(size, -view.z * sizeLimit);
+        vec2 offset = position.xy * diameter;
+        if (shape == 1 || shape == 2) offset.x *= 0.72 + 0.28 * sin(phase * 1.6);
+        view.xy += mat2(c, s, -s, c) * offset;
+        gl_Position = projectionMatrix * view;
+      }`,
+    fragmentShader: `
+      uniform vec3 tint;
+      uniform int shape;
+      varying vec2 vUv;
+      void main() {
+        vec2 p = vUv;
+        float edge = length(p);
+        if (shape == 1) edge = length(p * vec2(1.45 + 0.45 * p.y, 1.0));
+        if (shape == 2) edge = abs(p.x) * 1.5 + p.y * p.y;
+        float alpha = 0.82 * (1.0 - smoothstep(0.68, 1.0, edge));
+        vec3 color = tint * (shape == 2 && p.x < 0.0 ? 0.7 : 1.0);
+        if (shape == 1) {
+          color *= mix(vec3(0.92, 0.65, 0.74), vec3(1.0), smoothstep(0.0, 0.8, edge));
+        }
+        gl_FragColor = vec4(color, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(), material, PARTICLE_CAP);
+  const random = seededRandom(367);
+  // The initial front row is farther from the lens than the expanded one.
+  // Drift only changes x and y, so the entire fall stays behind both rows.
+  const front = slotToWorld(BED.initial - 1).z - BED.radius;
+  const back = -5;
+  const transform = new THREE.Matrix4();
+  for (let i = 0; i < PARTICLE_CAP; i++) {
+    mesh.setMatrixAt(i, transform.makeTranslation(random() * 14 - 7, random() * 4.5, back + random() * (front - back)));
+  }
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+function dressParticles(mesh, theme) {
+  const u = mesh.material.uniforms;
+  u.tint.value.setHex(theme.tint);
+  u.speed.value = theme.speed;
+  u.size.value = theme.size;
+  u.shape.value = theme.particle === 'petal' ? 1 : theme.particle === 'leaf' ? 2 : 0;
 }
 
 function buildSplitRailFence() {
@@ -421,6 +569,9 @@ export class Orchard3DDiorama {
     this.enabled = true;
     this.cameraPreset = 'meadow';
     this.seasonId = 'spring';
+    this.tier = 0;
+    this.frameTimes = [];
+    this.lastFrame = null;
     this.activeCharId = null;
     this.activeCharMesh = null;
     this.barnMesh = null;
@@ -435,7 +586,7 @@ export class Orchard3DDiorama {
   }
 
   init() {
-    if (!this.canvas) return false;
+    if (!this.enabled || !this.canvas) return false;
     try {
       this.renderer = new THREE.WebGLRenderer({
         canvas: this.canvas,
@@ -452,12 +603,38 @@ export class Orchard3DDiorama {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = EXPOSURE;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
+    this.quality = new URLSearchParams(window.location.search).get('quality');
+    this.tier = nextTier(0, [], this.quality);
+    const settings = tierSettings(this.tier);
+    this._createScene(settings);
+    this.onPageHide = event => {
+      if (!event.persisted) this.dispose();
+    };
+    window.addEventListener('pagehide', this.onPageHide);
+
+    this.clock = new THREE.Clock();
+    this.ready = true;
+    this.resize();
+    // The canvas changes size when the start modal closes and the HUD reflows, not only on window resize.
+    if (typeof ResizeObserver === 'function') {
+      this.resizeObserver = new ResizeObserver(() => this.resize());
+      this.resizeObserver.observe(this.canvas);
+    }
+    this._loadLandmarkBarn();
+    if (settings.post) this._loadPost();
+    this._loop();
+    return true;
+  }
+
+  _createScene(settings) {
     this.scene = new THREE.Scene();
-    const theme = SEASON_THEMES.spring;
+    const theme = seasonPalette('spring');
     this.scene.background = makeSkyTexture(theme);
-    this.scene.fog = new THREE.FogExp2(theme.fog, 0.028);
+    // View-space depth in meadow view: barn through 13.12 m, ridge at
+    // 15.3–15.5 m. Keep the landmarks clear and feather only the ridge.
+    this.scene.fog = new THREE.Fog(theme.fog, 13.3, 22);
 
     this.camera = new THREE.PerspectiveCamera(36, 16 / 9, 0.1, 65);
     this.targetCamPos = new THREE.Vector3(...CAMERA_PRESETS.meadow.pos);
@@ -466,19 +643,22 @@ export class Orchard3DDiorama {
     this.camera.position.copy(this.targetCamPos);
     this.camera.lookAt(this.currentCamLook);
 
-    // Warm 3-point storybook lighting rig
+    // Low amber key, cool fill and backlight along the farmer’s silhouette.
     this.hemi = new THREE.HemisphereLight(theme.hemiSky, theme.hemiGround, theme.hemiInt);
     this.key = new THREE.DirectionalLight(theme.keyColor, theme.keyInt);
-    this.key.position.set(5.5, 9.0, 6.0);
+    this.key.position.set(6.8, 6.5, 5.2);
     this.key.castShadow = true;
-    this.key.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
+    this.key.shadow.mapSize.set(settings.shadow, settings.shadow);
     Object.assign(this.key.shadow.camera, SHADOW_CAMERA);
     this.key.shadow.camera.updateProjectionMatrix();
     this.key.shadow.normalBias = SHADOW_NORMAL_BIAS;
     this.key.shadow.radius = SHADOW_RADIUS;
 
-    this.fill = new THREE.DirectionalLight(0xd9ecff, 0.45);
-    this.fill.position.set(-5.0, 3.2, -3.0);
+    this.fill = new THREE.DirectionalLight(0xb8d8ff, 0.4);
+    this.fill.position.set(-5.0, 3.2, 2.0);
+    const rim = new THREE.DirectionalLight(0xffe5bd, 0.65);
+    rim.position.set(-2, 3, -7);
+    this.scene.add(rim);
     this.scene.add(this.hemi, this.key, this.fill);
 
     // Ground meadow + gentle backdrop hills + fence
@@ -493,7 +673,7 @@ export class Orchard3DDiorama {
       const x = pos.getX(i);
       const y = pos.getY(i);
       // Flat playable orchard basin; gently rising scenic hills behind the fence
-      const hill = y > 3.2 ? Math.pow((y - 3.2) * 0.34, 1.45) + Math.sin(x * 0.45) * 0.22 : 0;
+      const hill = y > 3.2 ? Math.pow((y - 3.2) * 0.16, 1.45) + Math.sin(x * 0.45) * 0.22 : 0;
       pos.setZ(i, hill);
       uv.setX(i, (x + 12) / 24);
     }
@@ -511,41 +691,11 @@ export class Orchard3DDiorama {
     this.fence = buildSplitRailFence();
     this.scene.add(this.fence);
 
-    // Subtle sunlit floating meadow motes
-    const moteCount = 55;
-    const motePos = new Float32Array(moteCount * 3);
-    for (let i = 0; i < moteCount; i++) {
-      motePos[i * 3] = (Math.random() - 0.5) * 11;
-      motePos[i * 3 + 1] = 0.4 + Math.random() * 3.4;
-      motePos[i * 3 + 2] = (Math.random() - 0.5) * 7;
-    }
-    const moteGeo = new THREE.BufferGeometry();
-    moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
-    this.moteMat = new THREE.PointsMaterial({ color: theme.moteColor, size: 0.08, transparent: true, opacity: 0.65 });
-    this.motes = new THREE.Points(moteGeo, this.moteMat);
-    this.scene.add(this.motes);
-
     // Shared plot beds and seasonal meadow instances.
     this.plotsGroup = new THREE.Group();
     this.structsGroup = new THREE.Group();
     this.scene.add(this.plotsGroup, this.structsGroup);
     this._createDressing();
-    this.onPageHide = event => {
-      if (!event.persisted) this.dispose();
-    };
-    window.addEventListener('pagehide', this.onPageHide);
-
-    this.clock = new THREE.Clock();
-    this.ready = true;
-    this.resize();
-    // The canvas changes size when the start modal closes and the HUD reflows, not only on window resize.
-    if (typeof ResizeObserver === 'function') {
-      this.resizeObserver = new ResizeObserver(() => this.resize());
-      this.resizeObserver.observe(this.canvas);
-    }
-    this._loadLandmarkBarn();
-    this._loop();
-    return true;
   }
 
   _slotToWorld(slot, expanded) {
@@ -589,6 +739,13 @@ export class Orchard3DDiorama {
     });
 
     this.windTime = { value: 0 };
+    this.motes = own(makeParticles(this.windTime));
+    own(this.motes.geometry);
+    own(this.motes.material);
+    dressParticles(this.motes, seasonPalette(this.seasonId));
+    this.motes.count = tierSettings(this.tier).particles;
+    this.scene.add(this.motes);
+
     this.batches = {};
     const points = scatterMeadow();
     const transform = new THREE.Object3D();
@@ -636,9 +793,8 @@ export class Orchard3DDiorama {
     this.scene.background.dispose();
     this.meadowMat.map?.dispose();
     this.meadowMat.dispose();
-    this.moteMat.dispose();
+    this.post?.dispose();
     this.ground?.geometry.dispose();
-    this.motes?.geometry.dispose();
     this.key.shadow.dispose();
     // Cached GLB clones share their resources with the character turntable.
     this.fence?.traverse(obj => {
@@ -662,9 +818,14 @@ export class Orchard3DDiorama {
   }
 
   setSeason(seasonId) {
-    if (!this.ready || seasonId === this.seasonId) return;
+    if (!this.ready) return;
+    if (!this.enabled) {
+      this.pendingSeason = seasonId;
+      return;
+    }
+    if (seasonId === this.seasonId) return;
     this.seasonId = seasonId;
-    const t = SEASON_THEMES[seasonId] || SEASON_THEMES.spring;
+    const t = seasonPalette(seasonId);
     this.scene.background.dispose();
     this.scene.background = makeSkyTexture(t);
     const winter = seasonId === 'winter';
@@ -676,7 +837,7 @@ export class Orchard3DDiorama {
     this.hemi.intensity = t.hemiInt;
     this.key.color.setHex(t.keyColor);
     this.key.intensity = t.keyInt;
-    this.moteMat.color.setHex(t.moteColor);
+    dressParticles(this.motes, t);
     if (this.meadowMat.map) this.meadowMat.map.dispose();
     this.meadowMat.map = makePaintedMeadowTexture(t);
     this.meadowMat.needsUpdate = true;
@@ -696,6 +857,14 @@ export class Orchard3DDiorama {
 
   setEnabled(on) {
     this.enabled = Boolean(on);
+    this.lastFrame = null;
+    if (this.ready && this.enabled) {
+      if (this.pendingSeason !== undefined) {
+        this.setSeason(this.pendingSeason);
+        this.pendingSeason = undefined;
+      }
+      if (this.tier === 0 && !this.post && !this.loadingPost) this._loadPost();
+    }
     if (this.canvas) this.canvas.style.opacity = this.enabled ? '1' : '0';
     if (this.enabled && this.ready && !this.rafId) {
       this.clock.getDelta();
@@ -950,12 +1119,51 @@ export class Orchard3DDiorama {
     const half = aspect < DESIGN_ASPECT ? Math.atan((Math.tan(baseHalf) * DESIGN_ASPECT) / aspect) : baseHalf;
     this.camera.fov = Math.min(75, THREE.MathUtils.radToDeg(half * 2));
     this.camera.updateProjectionMatrix();
+    this.motes.material.uniforms.sizeLimit.value = particleSizeLimit(h, this.camera.projectionMatrix.elements[5]);
   }
 
-  _loop() {
+  async _loadPost() {
+    this.loadingPost = true;
+    try {
+      const { createPost } = await import('./orchard-post.js');
+      if (this.ready && this.enabled) this.post = createPost(this.renderer, this.camera);
+    } catch (error) {
+      console.warn('Orchard postprocessing unavailable', error);
+      this.tier = 1;
+    } finally {
+      this.loadingPost = false;
+    }
+  }
+
+  _sampleFrame(now) {
+    if (this.tier === LAST_TIER || this.quality === 'high') return;
+    if (this.lastFrame !== null) this.frameTimes.push(now - this.lastFrame);
+    this.lastFrame = now;
+    if (this.frameTimes.length < SAMPLE_COUNT) return;
+
+    const next = nextTier(this.tier, this.frameTimes, this.quality);
+    this.frameTimes.length = 0;
+    if (next === this.tier) return;
+    this.tier = next;
+    const settings = tierSettings(next);
+    if (!settings.post) {
+      this.post?.dispose();
+      this.post = null;
+    }
+    if (next === 2) {
+      const shadow = this.key.shadow;
+      shadow.map?.dispose();
+      shadow.map = null;
+      shadow.mapSize.set(settings.shadow, settings.shadow);
+    }
+    this.motes.count = settings.particles;
+  }
+
+  _loop(now) {
     this.rafId = 0;
     if (!this.ready || !this.enabled) return;
-    this.rafId = window.requestAnimationFrame(() => this._loop());
+    this.rafId = window.requestAnimationFrame(time => this._loop(time));
+    if (now !== undefined && !this.loadingPost) this._sampleFrame(now);
 
     const dt = Math.min(this.clock.getDelta(), 0.05);
     const t = this.clock.getElapsedTime();
@@ -992,14 +1200,9 @@ export class Orchard3DDiorama {
       }
     }
 
-    // Gentle drift on sunlit motes
-    if (this.motes) {
-      this.motes.rotation.y = t * 0.03;
-      this.motes.position.y = Math.sin(t * 0.6) * 0.12;
-    }
-
     this.updateSprouts?.(t);
-    this.renderer.render(this.scene, this.camera);
+    if (this.post) this.post.render(this.scene);
+    else this.renderer.render(this.scene, this.camera);
     if (!this.updateSprouts) this._placeTags();
   }
 }

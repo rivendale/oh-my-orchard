@@ -1,0 +1,200 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as stage from '../orchard-3d-stage.js';
+import * as THREE from '../vendor/three/three.module.js';
+import { createPost } from '../orchard-post.js';
+
+const slow = Array(120).fill(21);
+test('quality waits for 120 frames and uses the two middle times, strictly over 20 ms', () => {
+  assert.equal(stage.nextTier(0, slow.slice(1)), 0);
+  const samples = [...Array(60).fill(26), ...Array(59).fill(14), 1];
+  const original = samples.slice();
+  assert.equal(stage.nextTier(0, samples), 0);
+  assert.deepEqual(samples, original);
+  samples[0] = 1000;
+  assert.equal(stage.nextTier(0, samples), 0);
+  samples[119] = 15;
+  assert.equal(stage.nextTier(0, samples), 1);
+});
+
+test('slow windows remove post, lower shadows, then halve particles and stop', () => {
+  let tier = 0;
+  for (const settings of [[true,2048,400], [false,2048,400], [false,1024,400], [false,1024,200]]) {
+    const {post, shadow, particles} = stage.tierSettings(tier);
+    assert.deepEqual([post, shadow, particles], settings);
+    assert.equal(stage.nextTier(tier, Array(120).fill(16)), tier);
+    tier = stage.nextTier(tier, slow);
+  }
+  assert.equal(tier, 3);
+});
+
+test('quality overrides pin either extreme and unknown values stay adaptive', () => {
+  assert.equal(stage.nextTier(2, slow, 'high'), 0);
+  assert.equal(stage.nextTier(0, [], 'low'), 3);
+  assert.equal(stage.nextTier(0, slow, 'medium'), 1);
+});
+
+test('each season matches fog to its horizon, with distinct silhouettes and particles', () => {
+  const palettes = ['spring','summer','autumn','winter'].map(id => stage.seasonPalette(id));
+  assert.deepEqual(palettes.map(p => p.particle), ['petal','pollen','leaf','snow']);
+  for (const key of ['skyTop','skyBot','hills','treeline']) {
+    assert.equal(new Set(palettes.map(p => p[key])).size, 4);
+  }
+  for (const p of palettes) {
+    assert.equal(p.fog, parseInt(p.skyBot.slice(1), 16));
+    assert.notEqual(p.hills, p.treeline);
+  }
+});
+
+test('unknown seasons including inherited names fall back to spring', () => {
+  for (const id of [undefined,'monsoon','constructor']) {
+    assert.deepEqual(stage.seasonPalette(id), stage.seasonPalette('spring'));
+  }
+});
+
+test('stage measures uncapped frame intervals and releases costly resources in order', () => {
+  const d = new stage.Orchard3DDiorama(null);
+  let released = 0;
+  d.post = {dispose: () => released++};
+  d.key = {shadow: {mapSize: {set(w,h) { this.width = w; }}, map: {dispose: () => released++}}};
+  d.motes = {count: 400};
+  d._sampleFrame(0);
+  for (let i = 1; i <= 360; i++) {
+    d._sampleFrame(i * 60);
+    assert.equal(released, i < 120 ? 0 : i < 240 ? 1 : 2);
+    assert.equal(d.motes.count, i < 360 ? 400 : 200);
+  }
+  assert.equal(d.key.shadow.map, null);
+  assert.equal(d.key.shadow.mapSize.width, 1024);
+});
+
+test('disabled stage defers seasonal texture work and skips initialization', () => {
+  const d = new stage.Orchard3DDiorama(null);
+  d.setEnabled(false);
+  assert.equal(d.init(), false);
+  d.ready = true;
+  d.setSeason('autumn');
+  assert.equal(d.seasonId, 'spring');
+  d.rafId = 1;
+  d.tier = 3;
+  const applied = [];
+  d.setSeason = id => applied.push(id);
+  d.setEnabled(true);
+  assert.deepEqual(applied, ['autumn']);
+});
+
+// Inspect the actual pass materials without requiring WebGL on the Node runner.
+function postShaders() {
+  const shaders = [];
+  const post = createPost({
+    extensions: {has: () => true},
+    getDrawingBufferSize: size => size.set(1100, 500),
+    setRenderTarget() {},
+    render(object) {
+      if (object.material) shaders.push(object.material.fragmentShader);
+    },
+  }, new THREE.PerspectiveCamera());
+  post.render(new THREE.Scene());
+  post.dispose();
+  return shaders;
+}
+
+const [horizontal, composite] = postShaders();
+
+function desktopStage(t, width = 1366, height = 640) {
+  const ctx = new Proxy({}, {get: () => () => ctx});
+  globalThis.document = {createElement: () => ({getContext: () => ctx})};
+  t.after(() => { delete globalThis.document; });
+  const d = new stage.Orchard3DDiorama({getBoundingClientRect: () => ({width, height})});
+  d.renderer = {setSize() {}};
+  d._createScene(stage.tierSettings(0));
+  d.ready = true;
+  d.resize();
+  d.camera.updateMatrixWorld();
+  return d;
+}
+
+test('spring petals use blossom pink', () => {
+  assert.equal(stage.seasonPalette('spring').tint, 0xf7c6d4);
+});
+
+test('seasonal particles stay behind the front beds in both layouts', t => {
+  const d = desktopStage(t);
+  const matrix = new THREE.Matrix4();
+  let nearest = -Infinity;
+  for (let i = 0; i < d.motes.count; i++) {
+    d.motes.getMatrixAt(i, matrix);
+    nearest = Math.max(nearest, matrix.elements[14]);
+  }
+  for (const expanded of [false, true]) {
+    const backEdge = d._slotToWorld(expanded ? 15 : 11, expanded).z - 0.46;
+    assert.ok(nearest < backEdge, `nearest z ${nearest} reaches front beds at ${backEdge}`);
+  }
+});
+
+test('particle size limit projects to 12 pixels at any depth and canvas height', () => {
+  for (const [height, projectionY] of [[640, 3], [1080, 3.08], [800, 1.3]]) {
+    const limit = stage.particleSizeLimit(height, projectionY);
+    for (const depth of [2, 6, 12]) {
+      const pixelsPerUnit = height * projectionY / (2 * depth);
+      assert.ok(Math.abs(limit * depth * pixelsPerUnit - 12) < 1e-9);
+    }
+  }
+});
+
+test('all four seasons cap the animated diameter on the desktop stage', t => {
+  const d = desktopStage(t);
+  const {uniforms, vertexShader} = d.motes.material;
+  const focal = 320 * d.camera.projectionMatrix.elements[5];
+  const oversized = [];
+  for (const season of ['spring', 'summer', 'autumn', 'winter']) {
+    d.setSeason(season);
+    const size = uniforms.size.value;
+    const cap = uniforms.sizeLimit?.value ?? Infinity;
+    for (const depth of [2, 6, 12]) {
+      const pixels = Math.min(size, cap * depth) * focal / depth;
+      if (pixels > 12 + 1e-9) oversized.push(`${season} at ${depth} m reaches ${pixels.toFixed(2)} px`);
+    }
+  }
+  assert.deepEqual(oversized, []);
+  assert.match(vertexShader, /min\(size, -view.z \* sizeLimit\)/);
+});
+
+test('meadow fog clears the barn and the ridge leaves room for both painted layers', t => {
+  const d = desktopStage(t, 1100, 500);
+  d.ground.updateMatrixWorld();
+  const {near, far} = d.scene.fog;
+  const depth = point => -point.clone().applyMatrix4(d.camera.matrixWorldInverse).z;
+  const barnBack = depth(new THREE.Vector3(-4.35, 0, -5.3));
+  assert.ok(near > barnBack, `fog begins at ${near} m inside the farm`);
+  const positions = d.ground.geometry.attributes.position;
+  let visibleRidgePoints = 0;
+  for (let i = 0; i < positions.count; i++) {
+    const point = new THREE.Vector3().fromBufferAttribute(positions, i).applyMatrix4(d.ground.matrixWorld);
+    const screen = point.clone().project(d.camera);
+    if (Math.abs(screen.x) > 1 || point.z > -7.99) continue;
+    visibleRidgePoints++;
+    const fog = THREE.MathUtils.smoothstep(depth(point), near, far);
+    assert.ok(fog > 0 && fog < 0.25, `ridge fog fraction ${fog}`);
+    // Painted hills and treeline start by row 199 of the 1024px sky.
+    assert.ok((1 - screen.y) * 512 > 199, 'ridge hides the painted layers');
+  }
+  assert.ok(visibleRidgePoints > 0, 'no ridge points in view');
+});
+
+test('ordinary surfaces and saturated single channels cannot seed bloom', () => {
+  const [, low, high] = horizontal.match(/energy = smoothstep\(([\d.]+), ([\d.]+)/);
+  assert.ok(+low >= 0.9, `bloom begins at ${low} linear intensity`);
+  assert.ok(+high > +low && +high <= 1, 'the painted sun must reach the bloom range');
+  assert.match(horizontal, /dot\(rgb, vec3\(0.2126, 0.7152, 0.0722\)\)/);
+});
+
+test('tilt-shift leaves the roof and front plot edges sharp and stays gentle', () => {
+  const [, start, end, center] = composite.match(/defocus = smoothstep\(([\d.]+), ([\d.]+), abs\(vUv.y - ([\d.]+)/);
+  // Projected meadow bounds at the desktop FOV, in bottom-up texture coordinates.
+  for (const y of [0.061, 0.935]) {
+    assert.ok(Math.abs(y - center) <= +start, `blur reaches the farm at y=${y}`);
+  }
+  assert.ok(+end > +start && +end <= 0.5);
+  assert.ok(Number(composite.match(/defocus \* ([\d.]+)/)[1]) <= 0.4);
+});

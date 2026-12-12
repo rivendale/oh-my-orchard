@@ -26,6 +26,7 @@ const RUNTIME_FILES = [
   'audio.js',
   'audio-elevenlabs-bank.js',
   'orchard-3d-stage.js',
+  'orchard-post.js',
   'vfx.js',
   'favicon.svg',
 ];
