@@ -17,6 +17,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
-      - run: node --check engine.js && node --check banter.js && node --check trophies.js && node --check audio.js && node --check vfx.js && node --check app.js
+      - run: node --check engine.js && node --check banter.js && node --check trophies.js && node --check audio.js && node --check vfx.js && node --check app.js && node --check orchard-3d-stage.js && node --check audio-elevenlabs-bank.js
       - run: npm test
       - run: npm run build

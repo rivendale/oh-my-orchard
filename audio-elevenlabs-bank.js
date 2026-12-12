@@ -1,0 +1,171 @@
+/**
+ * Oh! My Orchard! 2.0 — ElevenLabs Mastered Audio Bank (Zero-404 Manifest + Shuffled Bags)
+ * Shares master glue compressor, ceiling limiter, and separate volume/ducking buses with audio.js.
+ * Plays real ElevenLabs multi-take recordings whenever listed in ./assets/audio/manifest.json,
+ * and returns false cleanly for any cue not yet installed so audio.js plays procedural Web Audio
+ * with zero latency and zero console 404 errors.
+ */
+
+export class ShuffledBag {
+  constructor(items) {
+    this.items = [...items];
+    this.bag = [];
+    this.last = null;
+  }
+
+  next() {
+    if (this.items.length === 0) return null;
+    if (this.items.length === 1) return this.items[0];
+    if (this.bag.length === 0) {
+      this.bag = [...this.items];
+      for (let i = this.bag.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [this.bag[i], this.bag[j]] = [this.bag[j], this.bag[i]];
+      }
+      if (this.bag[this.bag.length - 1] === this.last) {
+        [this.bag[0], this.bag[this.bag.length - 1]] = [this.bag[this.bag.length - 1], this.bag[0]];
+      }
+    }
+    this.last = this.bag.pop();
+    return this.last;
+  }
+}
+
+export class ElevenLabsAudioBank {
+  constructor(ctx, { sfxBus, musicBus, voiceBus, baseUrl = './assets/audio' } = {}) {
+    this.ctx = ctx;
+    this.sfxBus = sfxBus;
+    this.musicBus = musicBus;
+    this.voiceBus = voiceBus || sfxBus;
+    this.baseUrl = baseUrl;
+    this.manifest = null;
+    this.manifestReady = false;
+    this.buffers = new Map();
+    this.bags = new Map();
+    this.voiceBags = new Map();
+    this.activeMusic = null;
+    this.lastVoiceAt = 0;
+    this.voiceCooldownMs = 14_000;
+  }
+
+  async init() {
+    if (this.manifestReady) return true;
+    try {
+      const res = await fetch(`${this.baseUrl}/manifest.json`);
+      this.manifest = res.ok ? await res.json() : { sfx: {}, music: {}, voices: {} };
+    } catch {
+      this.manifest = { sfx: {}, music: {}, voices: {} };
+    }
+    this.manifestReady = true;
+    for (const [cueId, files] of Object.entries(this.manifest.sfx || {})) {
+      this._preloadBag(this.bags, cueId, files);
+    }
+    for (const [charId, files] of Object.entries(this.manifest.voices || {})) {
+      this._preloadBag(this.voiceBags, charId, files);
+    }
+    return true;
+  }
+
+  async _decodeFile(relFile) {
+    if (this.buffers.has(relFile)) return this.buffers.get(relFile);
+    try {
+      const res = await fetch(`${this.baseUrl}/${relFile}`);
+      if (!res.ok) return null;
+      const arr = await res.arrayBuffer();
+      const buf = await this.ctx.decodeAudioData(arr);
+      this.buffers.set(relFile, buf);
+      return buf;
+    } catch {
+      return null;
+    }
+  }
+
+  async _preloadBag(targetMap, key, files) {
+    const bufs = [];
+    for (const f of files || []) {
+      const b = await this._decodeFile(f);
+      if (b) bufs.push(b);
+    }
+    if (bufs.length > 0) targetMap.set(key, new ShuffledBag(bufs));
+  }
+
+  hasMusicFor(seasonId) {
+    return Boolean(this.manifest?.music?.[seasonId]);
+  }
+
+  playSfx(cueId, { gain = 0.92, pitchJitter = 0.025 } = {}) {
+    const bag = this.bags.get(cueId);
+    if (!bag || !this.ctx || !this.sfxBus) return false;
+    const buf = bag.next();
+    if (!buf) return false;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = 1 + (Math.random() * 2 - 1) * pitchJitter;
+    const g = this.ctx.createGain();
+    g.gain.value = gain * (0.92 + Math.random() * 0.14);
+    src.connect(g);
+    g.connect(this.sfxBus);
+    src.start(this.ctx.currentTime);
+    return true;
+  }
+
+  playVoice(charId, { force = false, gain = 0.96 } = {}) {
+    const bag = this.voiceBags.get(charId);
+    if (!bag || !this.ctx || !this.voiceBus) return false;
+    const nowMs = Date.now();
+    if (!force && nowMs - this.lastVoiceAt < this.voiceCooldownMs) return false;
+    const buf = bag.next();
+    if (!buf) return false;
+    this.lastVoiceAt = nowMs;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const g = this.ctx.createGain();
+    g.gain.value = gain;
+    src.connect(g);
+    g.connect(this.voiceBus);
+    src.start(this.ctx.currentTime);
+    return true;
+  }
+
+  async playSeasonLoop(seasonId, fadeSec = 1.1) {
+    const file = this.manifest?.music?.[seasonId];
+    if (!file || !this.ctx || !this.musicBus) return false;
+    // A newer play or stop while this file decodes wins: never start a stale season's loop.
+    const req = (this._musicReq = (this._musicReq || 0) + 1);
+    const buf = await this._decodeFile(file);
+    if (req !== this._musicReq || !buf) return false;
+    const now = this.ctx.currentTime;
+    this.stopSeasonLoop(fadeSec * 0.8);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.75, now + fadeSec);
+    src.connect(g);
+    g.connect(this.musicBus);
+    src.start(now);
+    this.activeMusic = { seasonId, src, gain: g };
+    return true;
+  }
+
+  hasVoice(charId) {
+    return Boolean(this.manifest?.voices?.[charId]?.length);
+  }
+
+  stopSeasonLoop(fadeSec = 0.4) {
+    this._musicReq = (this._musicReq || 0) + 1;
+    if (!this.activeMusic || !this.ctx) return;
+    const prev = this.activeMusic;
+    this.activeMusic = null;
+    const now = this.ctx.currentTime;
+    try {
+      prev.gain.gain.cancelScheduledValues(now);
+      prev.gain.gain.setValueAtTime(Math.max(0.0001, prev.gain.gain.value), now);
+      prev.gain.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
+      prev.src.stop(now + fadeSec + 0.05);
+    } catch {
+      // already stopped
+    }
+  }
+}

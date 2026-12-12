@@ -8,6 +8,8 @@
  *   external sample dependencies.
  */
 
+import { ElevenLabsAudioBank } from './audio-elevenlabs-bank.js';
+
 const SEASON_SCORES = {
   spring: {
     // "Morning Sprout Waltz" — 3/4 pastoral F major, 108 BPM (~555 ms/beat, 12-beat loop)
@@ -103,6 +105,7 @@ export class OrchardAudio {
     this.birdTimer = null;
     this.musicTimer = null;
     this.musicStep = 0;
+    this.bank = null;
   }
 
   unlock() {
@@ -159,6 +162,12 @@ export class OrchardAudio {
       this.master.connect(this.ctx.destination);
 
       this._buildNoiseBuffers();
+      this.bank = new ElevenLabsAudioBank(this.ctx, { sfxBus: this.sfxBus, musicBus: this.musicBus });
+      this.bank.init().then(() => {
+        if (!this.muted && this.musicEnabled && this.bank?.hasMusicFor(this.currentSeason)) {
+          this.bank.playSeasonLoop(this.currentSeason);
+        }
+      });
     }
 
     if (this.ctx.state !== 'running') {
@@ -216,6 +225,10 @@ export class OrchardAudio {
       const now = this.ctx.currentTime;
       this.musicFilter.frequency.setTargetAtTime(SEASON_SCORES[id].padCut, now, 0.35);
     }
+    if (this.bank && this.musicEnabled && !this.muted) {
+      if (this.bank.hasMusicFor(id)) this.bank.playSeasonLoop(id);
+      else this.bank.stopSeasonLoop(0.6);
+    }
   }
 
   toggleMute() {
@@ -261,7 +274,7 @@ export class OrchardAudio {
     if (!this.ctx || this.musicTimer) return;
     const tick = () => {
       const score = SEASON_SCORES[this.currentSeason] || SEASON_SCORES.spring;
-      if (!this.muted && this.musicEnabled && this.ctx && this.ctx.state === 'running' && !document.hidden) {
+      if (!this.muted && this.musicEnabled && this.ctx && this.ctx.state === 'running' && !document.hidden && !this.bank?.activeMusic) {
         const idx = this.musicStep % score.steps.length;
         const [bass, arp, mel] = score.steps[idx];
         const stepSec = score.stepMs / 1000;
@@ -430,7 +443,15 @@ export class OrchardAudio {
 
   playClick() {
     this.unlock();
+    if (this.bank?.playSfx('ui-wood-tap', { gain: 0.72 })) return;
     this._tone(540, 0.045, { type: 'triangle', gain: 0.12, slideTo: 360, attack: 0.004 });
+  }
+
+  playVoice(charId, opts = {}) {
+    this.unlock();
+    if (this.muted || !this.bank || !this.bank.hasVoice(charId)) return false;
+    this.duckAmbience(0.32, 2.2);
+    return this.bank.playVoice(charId, opts);
   }
 
   playPop() {
@@ -441,6 +462,7 @@ export class OrchardAudio {
 
   playPlant() {
     this.unlock();
+    if (this.bank?.playSfx('plant-sapling', { gain: 0.92 })) return;
     this._tone(155, 0.13, { type: 'triangle', gain: 0.24, slideTo: 72, attack: 0.005 });
     this._noise(0.14, { kind: 'pink', filterType: 'bandpass', freq: 1450, q: 0.9, gain: 0.14, delay: 0.02 });
     this._tone(523.25, 0.16, { type: 'triangle', gain: 0.14, delay: 0.07 });
@@ -459,6 +481,7 @@ export class OrchardAudio {
 
   playWork() {
     this.unlock();
+    if (this.bank?.playSfx('build-wood', { gain: 0.88 })) return;
     this._tone(210, 0.07, { type: 'triangle', gain: 0.2, slideTo: 120, attack: 0.004 });
     this._noise(0.05, { kind: 'white', filterType: 'bandpass', freq: 1800, q: 2, gain: 0.14 });
     this._tone(260, 0.08, { type: 'triangle', gain: 0.2, delay: 0.11, slideTo: 145, attack: 0.004 });
@@ -468,6 +491,7 @@ export class OrchardAudio {
 
   playTrade() {
     this.unlock();
+    if (this.bank?.playSfx('trade-bell', { gain: 0.9 })) return;
     this._tone(1046.5, 0.26, { type: 'sine', gain: 0.15 });
     this._tone(2093.0, 0.2, { type: 'sine', gain: 0.08 });
     this._tone(659.25, 0.18, { type: 'triangle', gain: 0.14, delay: 0.12 });
@@ -477,6 +501,7 @@ export class OrchardAudio {
   playDiceRoll(durationMs = 1250) {
     this.unlock();
     this.duckAmbience(0.36, durationMs / 1000 + 0.6);
+    if (this.bank?.playSfx('dice-roll', { gain: 0.95 })) return;
     const totalSec = durationMs / 1000;
     for (let i = 0; i < 3; i++) {
       const t = i * 0.055;
@@ -522,6 +547,7 @@ export class OrchardAudio {
   playEventSound(eventId) {
     this.unlock();
     this.duckAmbience(0.2, 2.6);
+    if (this.bank?.playSfx(`event-${eventId}`, { gain: 0.92, pitchJitter: 0.01 })) return;
 
     switch (eventId) {
       case 'fire': {
@@ -595,6 +621,7 @@ export class OrchardAudio {
 
   playCoins() {
     this.unlock();
+    if (this.bank?.playSfx('harvest-coins', { gain: 0.92 })) return;
     this._tone(880, 0.14, { type: 'sine', gain: 0.14 });
     this._tone(1174.66, 0.18, { type: 'sine', gain: 0.14, delay: 0.07 });
     this._tone(1318.51, 0.24, { type: 'sine', gain: 0.13, delay: 0.14 });

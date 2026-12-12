@@ -1,0 +1,22 @@
+{
+  "version": "2.0",
+  "models": {
+    "characters/banker-cat.glb": 303536,
+    "characters/early-bird.glb": 301320,
+    "characters/lucky-dog.glb": 342376,
+    "characters/trader-fox.glb": 318468,
+    "characters/wise-owl.glb": 342252,
+    "characters/worker-bee.glb": 338652,
+    "structures/cider-press.glb": 257860,
+    "structures/farm-stand.glb": 282888,
+    "structures/orchard-barn.glb": 348796,
+    "structures/scarecrow.glb": 283524,
+    "structures/weather-vane.glb": 245448,
+    "trees/apple.glb": 317792,
+    "trees/cherry.glb": 287148,
+    "trees/olive.glb": 335120,
+    "trees/orange.glb": 326900,
+    "trees/pear.glb": 355300,
+    "trees/plum.glb": 351128
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "version": "2.0",
+  "sfx": {
+    "build-wood": [
+      "sfx/build-wood-1.ogg",
+      "sfx/build-wood-2.ogg"
+    ],
+    "dice-roll": [
+      "sfx/dice-roll-1.ogg",
+      "sfx/dice-roll-2.ogg",
+      "sfx/dice-roll-3.ogg"
+    ],
+    "event-fire": [
+      "sfx/event-fire-1.ogg",
+      "sfx/event-fire-2.ogg"
+    ],
+    "event-flood": [
+      "sfx/event-flood-1.ogg",
+      "sfx/event-flood-2.ogg"
+    ],
+    "event-frost": [
+      "sfx/event-frost-1.ogg",
+      "sfx/event-frost-2.ogg"
+    ],
+    "event-goose": [
+      "sfx/event-goose-1.ogg",
+      "sfx/event-goose-2.ogg"
+    ],
+    "event-lightning": [
+      "sfx/event-lightning-1.ogg",
+      "sfx/event-lightning-2.ogg"
+    ],
+    "event-riches": [
+      "sfx/event-riches-1.ogg",
+      "sfx/event-riches-2.ogg"
+    ],
+    "event-sunny": [
+      "sfx/event-sunny-1.ogg",
+      "sfx/event-sunny-2.ogg"
+    ],
+    "event-swarm": [
+      "sfx/event-swarm-1.ogg",
+      "sfx/event-swarm-2.ogg"
+    ],
+    "harvest-coins": [
+      "sfx/harvest-coins-1.ogg",
+      "sfx/harvest-coins-2.ogg",
+      "sfx/harvest-coins-3.ogg"
+    ],
+    "plant-sapling": [
+      "sfx/plant-sapling-1.ogg",
+      "sfx/plant-sapling-2.ogg",
+      "sfx/plant-sapling-3.ogg"
+    ],
+    "trade-bell": [
+      "sfx/trade-bell-1.ogg",
+      "sfx/trade-bell-2.ogg"
+    ],
+    "ui-wood-tap": [
+      "sfx/ui-wood-tap-1.ogg",
+      "sfx/ui-wood-tap-2.ogg"
+    ]
+  },
+  "music": {
+    "autumn": "music/music-autumn.ogg",
+    "spring": "music/music-spring.ogg",
+    "summer": "music/music-summer.ogg",
+    "winter": "music/music-winter.ogg"
+  },
+  "voices": {
+    "banker-cat": [
+      "voices/voice-banker-cat-daniel.ogg"
+    ]
+  }
+}
