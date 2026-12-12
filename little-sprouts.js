@@ -336,11 +336,19 @@ function parentCorner(root, state, settings, setQuiet, resume, exit) {
   card.showModal();
 }
 
+// A child pressing Escape or Android back must not leave the mode. Chrome honors the cancel's preventDefault only
+// with user activation between presses, so a forced close reopens the dialog unless the exit is deliberate.
+export function guardDialog(root, leaving) {
+  root.oncancel = e => { if (e.target === root) e.preventDefault(); };
+  root.onclose = e => { if (e?.target === root && !leaving()) root.showModal(); };
+}
+
 export function openSprouts(stage, audio, exit) {
   const root = element('dialog', 'sprouts');
   root.id = 'little-sprouts';
   root.setAttribute('aria-label', safeText('Little Sprouts'));
-  root.oncancel = e => { if (e.target === root) e.preventDefault(); };
+  let leaving = false;
+  guardDialog(root, () => leaving);
   const stars = element('div', 'sprout-stars');
   const dock = element('div', 'sprout-dock');
   const gear = parentGear(parent);
@@ -369,6 +377,7 @@ export function openSprouts(stage, audio, exit) {
     }, () => {
       voice.stop(false);
       slot.replaceWith(canvas);
+      leaving = true;
       root.close();
       root.remove();
       scene.close();

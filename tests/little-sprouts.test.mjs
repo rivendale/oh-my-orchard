@@ -127,3 +127,25 @@ check('all numbered narrator clips and bunny are installed', ({ start }) => {
   const bunny = 'characters/' + start().friend + '.glb';
   assert.equal(manifest('models').models[bunny], statSync('assets/models/' + bunny).size);
 });
+
+// Laptop's read of #22: Chrome honors a dialog's cancel preventDefault only with user activation between presses,
+// so the third Escape (or Android back) CLOSES the dialog. The mode must reopen it unless the exit was deliberate.
+function fakeDialog() {
+  const d = { open: true, opened: 0, returnValue: '' };
+  d.showModal = () => { d.open = true; d.opened += 1; };
+  d.close = () => { if (!d.open) return; d.open = false; d.onclose?.({ target: d }); };
+  d.escape = (honored) => { const e = { target: d, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    d.oncancel?.(e); if (!honored || !e.defaultPrevented) d.close(); };
+  return d;
+}
+check('Escape or back can never leave the mode on a blank screen', ({ guardDialog }) => {
+  const d = fakeDialog();
+  let leaving = false;
+  guardDialog(d, () => leaving);
+  d.escape(true); d.escape(true); d.escape(false); // the third press is not honored by the browser
+  assert.equal(d.open, true, 'dialog reopened after a forced close');
+  assert.equal(d.opened, 1);
+  leaving = true; d.close();
+  assert.equal(d.open, false, 'a deliberate exit stays closed');
+  assert.equal(d.opened, 1);
+});
