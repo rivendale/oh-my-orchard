@@ -34,10 +34,17 @@ function medianFrameTime(samples) {
   return (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-export function nextQuality(tier, ratio, median) {
+function slowShare(samples) {
+  const window = samples.slice(0, SAMPLE_COUNT);
+  return window.filter(ms => ms > 20).length / window.length;
+}
+
+// A median cannot see a shortfall until half the frames are late, so the last tier also steps the
+// ratio when more than 10% of frames run past 20 ms (laptop, Iris Xe at 200%: stalled at DPR 1.25).
+export function nextQuality(tier, ratio, median, slow = 0) {
   if (tier < LAST_TIER) {
     if (median > 20) tier++;
-  } else if (median > 17.5) {
+  } else if (median > 17.5 || slow > 0.1) {
     ratio = LOWER_RATIOS.find(step => step < ratio) ?? ratio;
   }
   return {tier, ratio};
@@ -1156,7 +1163,7 @@ export class Orchard3DDiorama {
     this.lastFrame = now;
     if (this.frameTimes.length < SAMPLE_COUNT) return;
 
-    const {tier: next, ratio: nextRatio} = nextQuality(this.tier, ratio, medianFrameTime(this.frameTimes));
+    const {tier: next, ratio: nextRatio} = nextQuality(this.tier, ratio, medianFrameTime(this.frameTimes), slowShare(this.frameTimes));
     this.frameTimes.length = 0;
     if (nextRatio !== ratio) this.renderer.setPixelRatio(nextRatio);
     if (next === this.tier) return;

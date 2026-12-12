@@ -23,6 +23,21 @@ for (const [tier, ratio, median, nextTier, nextRatio] of [
   });
 }
 
+test('the last tier steps the ratio when over 10% of frames run past 20 ms, even with a fast median', () => {
+  assert.deepEqual(stage.nextQuality(3, 1.25, 16.7, 0.34), {tier: 3, ratio: 1});
+  assert.deepEqual(stage.nextQuality(3, 1.5, 16.7, 0.11), {tier: 3, ratio: 1.25});
+  assert.deepEqual(stage.nextQuality(3, 1.5, 16.7, 0.1), {tier: 3, ratio: 1.5});
+  assert.deepEqual(stage.nextQuality(2, 2, 16.7, 0.5), {tier: 2, ratio: 2});
+  const d = new stage.Orchard3DDiorama(null);
+  d.tier = 3;
+  const ratios = [1.25];
+  d.renderer = {getPixelRatio: () => ratios.at(-1), setPixelRatio: ratio => ratios.push(ratio)};
+  let now = 0;
+  d._sampleFrame(now);
+  for (let i = 0; i < 120; i++) d._sampleFrame(now += i % 3 === 0 ? 33.3 : 16.7);
+  assert.deepEqual(ratios, [1.25, 1]);
+});
+
 test('strategy and Sprouts share one ratio step per fresh 120-frame median', () => {
   const d = new stage.Orchard3DDiorama(null);
   d.tier = 3;
