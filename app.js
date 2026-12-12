@@ -48,6 +48,7 @@ import {
   loadGameSnapshot,
   clearGameSnapshot,
 } from './trophies.js';
+import { openSprouts } from './little-sprouts.js';
 import { OrchardAudio } from './audio.js';
 import { WeatherVfx } from './vfx.js';
 import { Orchard3DDiorama, Character3DTurntable } from './orchard-3d-stage.js';
@@ -98,7 +99,9 @@ const $ = (id) => document.getElementById(id);
 function scheduleTimer(fn, ms) {
   const id = window.setTimeout(() => {
     activeTimers = activeTimers.filter((t) => t !== id);
-    fn();
+    const sprouts = $('little-sprouts');
+    if (sprouts) sprouts.addEventListener('close', fn, { once: true });
+    else fn();
   }, ms);
   activeTimers.push(id);
   return id;
@@ -483,6 +486,11 @@ function animate3DDiceRoll({ targetFace, bannerText, onLanded, onComplete }) {
   audio.playDiceRoll(durationMs);
 
   const step = (now) => {
+    const sprouts = $('little-sprouts');
+    if (sprouts) {
+      sprouts.addEventListener('close', () => { diceRafId = window.requestAnimationFrame(step); }, { once: true });
+      return;
+    }
     const t = Math.min(1, (now - startTs) / durationMs);
     const ease = 1 - Math.pow(1 - t, 3);
     const rx = startX + (end.x - startX) * ease;
@@ -566,7 +574,14 @@ function renderCharacterPicker() {
   }
 }
 
+function startSprouts() {
+  closeModal('start-modal', { restoreFocus: false });
+  audio.unlock();
+  openSprouts(diorama, audio, () => openModal('start-modal'));
+}
+
 function startNewGame() {
+  if ($('sel-mode').value === 'sprouts') return startSprouts();
   clearPendingTimers();
   audio.unlock();
   audio.playPlant();
@@ -1708,6 +1723,7 @@ function setSidebarTab(tab) {
  * ========================================================================== */
 
 function wireEvents() {
+  $('btn-sprouts').addEventListener('click', startSprouts);
   $('btn-start-game').addEventListener('click', startNewGame);
   $('btn-resume-game').addEventListener('click', resumeSavedGame);
   $('btn-keep-endless').addEventListener('click', () => {
@@ -1883,6 +1899,7 @@ function wireEvents() {
   });
 
   window.addEventListener('keydown', (e) => {
+    if ($('little-sprouts')) return;
     const tag = (e.target && e.target.tagName) || '';
     const openId = getTopOpenModalId();
 

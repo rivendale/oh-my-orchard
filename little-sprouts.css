@@ -1,0 +1,123 @@
+.sprouts {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: none;
+  overflow: hidden;
+  background: #9fc782 url('./assets/valley-backdrop.jpg') center / cover;
+}
+.sprouts button {
+  position: relative;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  min-width: 88px;
+  min-height: 88px;
+  border: 3px solid #fff9df;
+  border-radius: 30%;
+  background: linear-gradient(#fffef4, #ffeab4);
+  color: #44301d;
+  box-shadow: 0 5px #996633, 0 10px 20px #43321840;
+  font: 700 3.4rem/1 system-ui;
+  padding: 0;
+  transition: box-shadow .32s, transform .2s;
+}
+.sprouts button:active { transform: translateY(4px); }
+.sprouts button:focus-visible { outline: 5px solid #184778; outline-offset: 4px; }
+.sprouts button[aria-pressed=true], .sprouts .sprout-play {
+  background: linear-gradient(#77be50, #307747);
+  color: white;
+  box-shadow: 0 5px #205e3b, 0 10px 20px #43321840;
+}
+.sprouts .sprout-gear {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 4;
+  font-size: 2rem;
+  color: #35554a;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  touch-action: none;
+}
+.sprout-stars, .sprout-dock {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+}
+.sprout-stars:not(:empty) {
+  top: 18px;
+  color: #ffedb3;
+  font-size: clamp(24px, 5vw, 40px);
+  line-height: 1.4;
+  padding: 0 20px;
+  border: 3px solid #fff4c5;
+  border-radius: 50px;
+  background: #64432d;
+  white-space: nowrap;
+  box-shadow: var(--shadow);
+}
+.sprout-dock {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: max-content;
+  max-width: 100%;
+  gap: clamp(12px, 2.4vw, 30px);
+  bottom: max(20px, 5vh);
+}
+.sprout-dock button {
+  width: clamp(88px, 16vmin, 136px);
+  aspect-ratio: 1;
+  font-size: clamp(48px, 9vmin, 78px);
+}
+.sprout-dock img { width: 94%; height: 94%; object-fit: contain; }
+.sprout-fruit { position: absolute; right: -4px; bottom: 0; font-size: .55em; filter: drop-shadow(0 2px 2px #57351d66); }
+.sprout-dock .sprout-listen { border-radius: 50%; background: #dbf5fe; }
+.sprout-dock .sprout-basket { box-shadow: 0 0 28px 8px #fff3a4; }
+.sprout-dock .hint { box-shadow: 0 0 0 6px #ffca42, 0 0 32px 12px #fff0a3; }
+.sprout-dock .recast .sprout-fruit { animation: sprout-nod .7s ease; }
+.sprout-props {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12vmin;
+}
+.sprout-props img { width: 22vmin; }
+.sprout-sky { position: absolute; top: 15%; right: 20%; animation: sprout-drift 6s ease-in-out infinite alternate; }
+.sprout-petal { position: absolute; top: -10%; font-size: 4vmin; animation: sprout-fall 5s linear infinite; }
+.sprout-particle { position: absolute; left: 50%; top: 50%; z-index: 5; font-size: 34px; pointer-events: none; }
+@keyframes sprout-drift { from { transform: translateX(12vw); } to { transform: translateX(-12vw); } }
+@keyframes sprout-nod { 50% { transform: scale(1.4); } }
+@keyframes sprout-fall { to { transform: translate(6vw, 120vh) rotate(290deg); } }
+
+.sprout-parent {
+  max-width: min(94vw, 730px);
+  background: var(--cream);
+  color: var(--ink);
+  border: 4px solid var(--wood);
+  border-radius: 24px;
+  text-align: center;
+}
+.sprout-parent::backdrop { background: #193b3280; }
+.sprout-parent fieldset { border: none; padding: 0; margin: 12px 0; }
+.sprout-parent legend { font-weight: bold; }
+.sprout-parent button { font-size: 1rem; padding: 8px 14px; margin: 6px; border-radius: 18px; }
+.sprout-catch, .sprout-pair {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 30%;
+  font-size: 10vmin;
+}
+.sprout-pair { background: var(--cream); border-radius: 2em; padding: 0 .4em; font-size: 7vmin; }

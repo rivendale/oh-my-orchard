@@ -1,0 +1,151 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, statSync } from 'node:fs';
+
+const check = (name, run) => test(name, async () => run(await import('../little-sprouts.js')));
+const fruits = ['apple', 'orange', 'cherry', 'plum', 'pear', 'olive'];
+
+check('pick a friend, fill five baskets, replay or switch', ({ start, tap, prompt }) => {
+  let s = start();
+  assert.equal(s.friend, 'farmhand-bunny');
+  assert.equal(prompt(s), 1);
+  s = tap(s, 'early-bird');
+  assert.equal(s.step, 'friend');
+  s = tap(s, 'play');
+  for (let i = 0; i < 5; i++) {
+    assert.equal(s.step, 'plant');
+    assert.equal(s.baskets, i);
+    s = tap(s, s.fruit);
+    assert.equal(prompt(s), 10);
+    s = tap(s, 'water');
+    assert.deepEqual(s.feedback, [11]);
+    const weather = ['sun', 'umbrella', 'scarecrow'][i % 3];
+    assert.equal(prompt(s), 12 + i % 3);
+    assert.equal(tap(s, 'basket').step, 'wait');
+    s = tap(s, weather);
+    assert.deepEqual(s.feedback, [15]);
+    assert.equal(prompt(s), 16);
+    s = tap(s, 'basket');
+  }
+  assert.equal(s.step, 'picnic');
+  assert.equal(s.baskets, 5);
+  assert.equal(prompt(s), 22);
+  assert.equal(tap(s, 'again').friend, 'early-bird');
+  assert.equal(tap(s, 'again').baskets, 0);
+  assert.equal(tap(s, 'home').step, 'friend');
+});
+
+check('each plant line names a fruit among three distinct choices', ({ start, tap, prompt }) => {
+  for (let i = 0; i < 6; i++) {
+    const s = tap(start(), 'play', () => (i + .1) / 6);
+    assert.equal(new Set(s.offer).size, 3);
+    assert.equal(s.offer.length, 3);
+    assert.ok(s.offer.includes(fruits[i]));
+    assert.equal(prompt(s), i + 4);
+  }
+});
+
+check('wrong fruit stays put, rings and recasts only the recorded plum/apple pair', ({ start, tap, prompt }) => {
+  for (const fruit of fruits) for (const wrong of fruits) {
+    if (fruit === wrong) continue;
+    const s = { ...start(), step: 'plant', fruit, offer: [wrong, fruit, fruits.find(f => f !== wrong && f !== fruit)] };
+    const next = tap(s, wrong);
+    assert.equal(next.step, 'plant');
+    assert.equal(next.hint, true);
+    assert.equal(next.fruit, fruit);
+    assert.deepEqual(next.feedback, wrong === 'plum' && fruit === 'apple' ? [20] : []);
+    assert.equal(prompt(next), prompt(s));
+    assert.equal(tap(next, fruit).hint, false);
+  }
+});
+
+check('only apples get line seventeen', ({ start, tap }) => {
+  for (const fruit of fruits) {
+    const s = tap({ ...start(), step: 'harvest', fruit }, 'basket');
+    assert.deepEqual(s.feedback, [fruit === 'apple' ? 17 : 21]);
+  }
+});
+
+check('quiet time boundaries and manual wait', ({ timing }) => {
+  assert.deepEqual(timing(6999), { hint: false, repeat: false });
+  assert.deepEqual(timing(7000), { hint: true, repeat: false });
+  assert.equal(timing(7999).repeat, false);
+  assert.equal(timing(8000).repeat, true);
+  assert.equal(timing(4999, 5).repeat, false);
+  assert.equal(timing(5000, 5).repeat, true);
+  assert.deepEqual(timing(1e9, 'manual'), { hint: false, repeat: false });
+});
+
+check('short gear presses refused', ({ canOpen }) => {
+  assert.equal(canOpen(1499), false);
+  assert.equal(canOpen(1500), true);
+});
+
+check('reject currency, prices and digits before rendering', ({ safeText }) => {
+  for (const value of ['$','£','💰','Price','money','bucks','R2','８',5]) assert.throws(() => safeText(value));
+  assert.equal(safeText('⭐⭐☆☆☆'), '⭐⭐☆☆☆');
+});
+
+check('focus paths and first-listen counts', ({ start, tap, prompt }) => {
+  const plant = focus => tap({ ...start(), focus }, 'play', () => 0);
+  let s = plant('Listen & Plant');
+  assert.equal(tap(s, s.fruit, Math.random, false).listened, 0);
+  s = tap(s, s.fruit);
+  assert.equal(s.baskets, 1);
+  assert.equal(s.listened, 1);
+  s = plant('Plan Ahead');
+  assert.equal(tap(tap(s, s.fruit), 'water').step, 'harvest');
+  s = plant('Rhymes & Colors');
+  assert.equal(prompt({ ...s, fruit: 'pear' }), 18);
+  assert.equal(prompt({ ...s, fruit: 'orange' }), 19);
+});
+
+check('audio bank schedules both ducks before speech and respects quiet', ({ speak }) => {
+  const events = [];
+  const gain = { cancelScheduledValues() {}, setValueAtTime: (...args) => events.push(args) };
+  const src = { connect() {}, start: t => events.push(['start', t]) };
+  const audio = { ctx: { currentTime: 2, createBufferSource: () => src },
+    bank: { voiceBus: {} }, musicDuck: { gain }, ambienceDuck: { gain } };
+  for (const quiet of [false, true]) {
+    events.length = 0;
+    speak(audio, {}, quiet);
+    const level = quiet ? 0 : 10 ** (-30 / 20);
+    assert.deepEqual(events, [[level, 2], [level, 2], ['start', 2.15]]);
+    src.onended();
+    assert.deepEqual(events.slice(-2), Array(2).fill([quiet ? 0 : 1, 2]));
+  }
+});
+
+check('all numbered narrator clips and bunny are installed', ({ start }) => {
+  const manifest = kind => JSON.parse(readFileSync('assets/' + kind + '/manifest.json'));
+  const lines = manifest('audio').narrator;
+  assert.equal(Object.keys(lines).length, 22);
+  for (let i = 1; i <= 22; i++) {
+    assert.ok(lines[i].startsWith('narrator/narrator-' + String(i).padStart(2, '0') + '-'));
+    assert.ok(statSync('assets/audio/' + lines[i]).size > 0);
+  }
+  const bunny = 'characters/' + start().friend + '.glb';
+  assert.equal(manifest('models').models[bunny], statSync('assets/models/' + bunny).size);
+});
+
+// Laptop's read of #22: Chrome honors a dialog's cancel preventDefault only with user activation between presses,
+// so the third Escape (or Android back) CLOSES the dialog. The mode must reopen it unless the exit was deliberate.
+function fakeDialog() {
+  const d = { open: true, opened: 0, returnValue: '' };
+  d.showModal = () => { d.open = true; d.opened += 1; };
+  d.close = () => { if (!d.open) return; d.open = false; d.onclose?.({ target: d }); };
+  d.escape = (honored) => { const e = { target: d, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    d.oncancel?.(e); if (!honored || !e.defaultPrevented) d.close(); };
+  return d;
+}
+check('Escape or back can never leave the mode on a blank screen', ({ guardDialog }) => {
+  const d = fakeDialog();
+  let leaving = false;
+  guardDialog(d, () => leaving);
+  d.escape(true); d.escape(true); d.escape(false); // the third press is not honored by the browser
+  assert.equal(d.open, true, 'dialog reopened after a forced close');
+  assert.equal(d.opened, 1);
+  leaving = true; d.close();
+  assert.equal(d.open, false, 'a deliberate exit stays closed');
+  assert.equal(d.opened, 1);
+});

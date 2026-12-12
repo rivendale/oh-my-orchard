@@ -1,5 +1,29 @@
 {
   "version": "2.0",
+  "narrator": {
+    "1": "narrator/narrator-01-hi-friend.ogg",
+    "2": "narrator/narrator-02-tap-a-fruit.ogg",
+    "3": "narrator/narrator-03-listen-closely.ogg",
+    "4": "narrator/narrator-04-plant-apple.ogg",
+    "5": "narrator/narrator-05-plant-orange.ogg",
+    "6": "narrator/narrator-06-plant-cherry.ogg",
+    "7": "narrator/narrator-07-plant-plum.ogg",
+    "8": "narrator/narrator-08-plant-pear.ogg",
+    "9": "narrator/narrator-09-plant-olive.ogg",
+    "10": "narrator/narrator-10-give-water.ogg",
+    "11": "narrator/narrator-11-splash-growing.ogg",
+    "12": "narrator/narrator-12-wait-sun.ogg",
+    "13": "narrator/narrator-13-clouds-umbrella.ogg",
+    "14": "narrator/narrator-14-geese-scarecrow.ogg",
+    "15": "narrator/narrator-15-good-thinking.ogg",
+    "16": "narrator/narrator-16-ripe-basket.ogg",
+    "17": "narrator/narrator-17-picked-apples.ogg",
+    "18": "narrator/narrator-18-rhymes-bear.ogg",
+    "19": "narrator/narrator-19-round-orange.ogg",
+    "20": "narrator/narrator-20-oops-plum.ogg",
+    "21": "narrator/narrator-21-one-two-three.ogg",
+    "22": "narrator/narrator-22-hooray-picnic.ogg"
+  },
   "sfx": {
     "build-wood": [
       "sfx/build-wood-1.ogg",

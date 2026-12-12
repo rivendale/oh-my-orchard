@@ -2038,3 +2038,6 @@ html, body {
   /* The round result sits at the stage's right edge, so the farmer and the front trees stay visible as they react. */
   .event-banner { left: auto; right: 10px; transform: none; width: min(470px, 52%); }
 }
+
+#btn-sprouts { min-height: 88px; min-width: 88px; font-size: 1.1rem; }
+body:has(#little-sprouts) > .app-shell { display: none; }
