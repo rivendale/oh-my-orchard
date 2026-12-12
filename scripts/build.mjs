@@ -102,7 +102,7 @@ function main() {
   // Verify every asset expected by the engine exists in dist/
   const requiredAssets = [
     'assets/valley-backdrop.jpg',
-    ...['banker-cat', 'wise-owl', 'early-bird', 'trader-fox', 'lucky-dog', 'worker-bee'].map((c) => `assets/characters/${c}.png`),
+    ...['farmhand-bunny', 'banker-cat', 'wise-owl', 'early-bird', 'trader-fox', 'lucky-dog', 'worker-bee'].map((c) => `assets/characters/${c}.png`),
     ...['apple', 'orange', 'cherry', 'olive', 'plum', 'pear'].map((t) => `assets/trees/${t}.png`),
     ...['cider-press', 'weather-vane', 'scarecrow'].map((s) => `assets/structures/${s}.png`),
     ...['fire', 'flood', 'lightning', 'frost', 'swarm', 'goose', 'sunny', 'riches'].flatMap((e) => [
