@@ -24,6 +24,26 @@
     "21": "narrator/narrator-21-one-two-three.ogg",
     "22": "narrator/narrator-22-hooray-picnic.ogg"
   },
+  "reactions": {
+    "banker-cat-hit": "reactions/banker-cat-hit.ogg",
+    "banker-cat-safe": "reactions/banker-cat-safe.ogg",
+    "banker-cat-insured": "reactions/banker-cat-insured.ogg",
+    "early-bird-hit": "reactions/early-bird-hit.ogg",
+    "early-bird-safe": "reactions/early-bird-safe.ogg",
+    "early-bird-insured": "reactions/early-bird-insured.ogg",
+    "lucky-dog-hit": "reactions/lucky-dog-hit.ogg",
+    "lucky-dog-safe": "reactions/lucky-dog-safe.ogg",
+    "lucky-dog-insured": "reactions/lucky-dog-insured.ogg",
+    "trader-fox-hit": "reactions/trader-fox-hit.ogg",
+    "trader-fox-safe": "reactions/trader-fox-safe.ogg",
+    "trader-fox-insured": "reactions/trader-fox-insured.ogg",
+    "wise-owl-hit": "reactions/wise-owl-hit.ogg",
+    "wise-owl-safe": "reactions/wise-owl-safe.ogg",
+    "wise-owl-insured": "reactions/wise-owl-insured.ogg",
+    "worker-bee-hit": "reactions/worker-bee-hit.ogg",
+    "worker-bee-safe": "reactions/worker-bee-safe.ogg",
+    "worker-bee-insured": "reactions/worker-bee-insured.ogg"
+  },
   "sfx": {
     "build-wood": [
       "sfx/build-wood-1.ogg",
