@@ -50,14 +50,14 @@ test('legacy saves retain the round fallback and zero is a valid RNG state', () 
 // Run the actual modal and picker handlers without booting WebGL or the page.
 function setup() {
   const nodes = new Map();
-  const document = { createElement: () => new Element(), getElementById(id) {
+  const document = { createTextNode: textContent => ({ textContent }), createElement: () => new Element(), getElementById(id) {
     if (!nodes.has(id)) nodes.set(id, new Element());
     return nodes.get(id);
   }};
   class Element {
     children = [];
     dataset = {};
-    classList = { add() {}, remove() {}, contains: () => true };
+    classList = { toggle() {}, add() {}, remove() {}, contains: () => true };
     appendChild(child) { this.children.push(child); }
     replaceChildren() {
       if (this.children.includes(document.activeElement)) document.activeElement = null;
@@ -74,14 +74,14 @@ function setup() {
   state.players.forEach((p, i) => {
     p.groves = [{ id: 'g' + i, fruitId: i ? 'apple' : 'pear', slot: 0 }];
   });
-  const diorama = { enabled: true, setEnabled(on) { this.enabled = on; } };
+  const diorama = { setSeason() {}, enabled: true, setEnabled(on) { this.enabled = on; } };
   const source = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
   return runInNewContext(source.slice(source.indexOf('let view3dEnabled'), source.indexOf('view3dEnabled = diorama.init()')) + `
     state = gameState;
     view3dEnabled = true;
-    ({ $, document, renderCharacterPicker, renderTradeLists, openModal, closeModal, diorama })
+    ({ $, document, state, showGameOver, renderHud, renderActionDock, renderCharacterPicker, renderTradeLists, openModal, closeModal, diorama })
   `, { ...engine, document, HTMLElement: Element, gameState: state, diorama,
-    loadGameSnapshot: () => null, loadUnlockedTrophies: () => new Set(), audio: { playClick() {}, playVoice() {} },
+    loadGameSnapshot: () => null, loadUnlockedTrophies: () => new Set(), TROPHY_DEFS: [], audio: { setSeason() {}, playClick() {}, playVoice() {} },
     turntable: { ready: true, setVisible() {}, showCharacter() {} } });
 }
 
@@ -128,11 +128,11 @@ for (const action of ['clearing', 'trading']) {
   });
 }
 
-function audioFixture(t, AudioContext) {
+function audioFixture(t, AudioContext, manifest) {
   globalThis.window = { AudioContext };
   t.after(() => delete globalThis.window);
   t.mock.method(globalThis, 'fetch', async () => ({
-    ok: true, json: async () => ({ reactions: { 'early-bird-safe': 'safe.mp3' } }),
+    ok: true, json: async () => manifest ?? ({ reactions: { 'early-bird-safe': 'safe.mp3' } }),
     arrayBuffer: async () => new ArrayBuffer(1),
   }));
   const audio = new OrchardAudio();
@@ -188,7 +188,7 @@ test('first unlock queues the resumed roll reaction until decoded', async t => {
 });
 
 // Read the shipped meshes without requiring an image decoder or a WebGL context.
-function treeModel(path) {
+function readModel(path) {
   const bytes = readFileSync(new URL('../assets/models/' + path, import.meta.url));
   const end = 20 + bytes.readUInt32LE(12);
   const json = JSON.parse(bytes.subarray(20, end));
@@ -214,7 +214,7 @@ test('390px open play keeps both mature trees on screen', async t => {
   t.after(() => delete globalThis.document);
   const scene = meadow({ sproutPlot(update) {
     const plot = stage.sproutPlot(update);
-    plot.load = path => path.startsWith('trees/') ? treeModel(path) : new THREE.Group();
+    plot.load = path => path.startsWith('trees/') ? readModel(path) : new THREE.Group();
     return plot;
   } }, host);
   await Promise.resolve();
@@ -249,4 +249,197 @@ test('390px open play keeps both mature trees on screen', async t => {
       }
     }
   }
+});
+
+for (const [screen, start, end] of [
+  ['goal', 'id="sel-pace"', '</label>'],
+  ['victory', 'id="gameover-title"', 'id="gameover-standings"'],
+]) {
+  test(screen + ' shows the tie rule', () => {
+    const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8').split(start)[1].split(end)[0];
+    assert.match(html, /Most money wins a tie/);
+  });
+}
+
+test('loss summary keeps personal totals separate from winner standings', () => {
+  const { state, $, showGameOver } = setup();
+  const [human, winner] = state.players;
+  winner.bucks = 99;
+  winner.groves = Array(8).fill({});
+  state.winnerId = winner.id;
+  human.bucks = 27;
+  state.stats.insurancePremiums = 15;
+  showGameOver();
+  const summary = $('gameover-summary').textContent;
+  assert.doesNotMatch(summary, /\$99|8 groves/);
+  assert.match(summary, /Your .*1 grove.*\$27.*\$15.*\$0/);
+  const top = $('gameover-standings').children[0].children[1].children[0];
+  assert.equal(top.children[0].children[0].textContent, '#1 ' + winner.name);
+  assert.match(top.children[1].textContent, /\$99.*8 Groves/);
+});
+
+for (const [round, bucks, reason] of [[1, 10, /plant/i], [2, 4, /need \$5/i]]) {
+  test('insurance refusal explains ' + reason, () => {
+    const { state, $, renderActionDock } = setup();
+    state.round = round;
+    state.players[0].bucks = bucks;
+    const button = $('btn-insure');
+    renderActionDock();
+    assert.equal(button.disabled, true);
+    assert.match(button.textContent, reason);
+    state.round = 10;
+    state.players[0].bucks = 5;
+    renderActionDock();
+    assert.equal(button.disabled, false);
+    assert.match(button.textContent, /\+\$6\/lost grove/);
+  });
+}
+
+test('insurance button confirms coverage after spending the last $5', () => {
+  const { state, $, renderActionDock } = setup();
+  state.round = 10;
+  state.players[0].bucks = 5;
+  engine.applyPlayerAction(state, state.players[0], { type: 'buy_insurance' });
+  renderActionDock();
+  assert.match($('btn-insure').textContent, /Insured.*\+\$6\/lost grove/);
+});
+
+test('insurance button explains a used action', () => {
+  const { state, $, renderActionDock } = setup();
+  state.round = 2;
+  engine.applyPlayerAction(state, state.players[0], { type: 'extra_work' });
+  renderActionDock();
+  assert.match($('btn-insure').textContent, /action used/i);
+});
+
+test('winter policy states payout per lost grove and Classic ignores bonuses', () => {
+  const { state, $, renderActionDock, renderHud } = setup();
+  state.round = 10;
+  for (const mode of ['classic', 'living']) {
+    state.mode = mode;
+    renderActionDock();
+    renderHud();
+    const unit = engine.getStormUnit(state);
+    assert.ok($('insurance-badge').textContent.includes('+$' + unit + '/lost grove'));
+    if (mode === 'classic') assert.doesNotMatch($('hud-season').title, /Frost Watch|\$6/);
+    assert.ok($('btn-insure').textContent.includes('+$' + unit + '/lost grove'));
+  }
+});
+
+test('phone Close-Up frames the farmer after switching and resizing', () => {
+  const rect = { width: 390, height: 330 };
+  const stage = new Orchard3DDiorama({ getBoundingClientRect: () => rect });
+  const camera = new THREE.PerspectiveCamera();
+  Object.assign(stage, {
+    ready: true, camera, renderer: { setSize() {} },
+    motes: { material: { uniforms: { sizeLimit: {} } } },
+    targetCamPos: new THREE.Vector3(), targetCamLook: new THREE.Vector3(),
+  });
+  stage.resize();
+  stage.setCameraPreset('closeup');
+  const farmers = engine.CHARACTERS.map(({ id }) => {
+    const model = readModel('characters/' + id + '.glb');
+    model.scale.setScalar(1.38);
+    model.position.set(-3.35, 0, 1.85);
+    model.rotation.y = 0.56;
+    model.updateMatrixWorld(true);
+    return model.children[0];
+  });
+  for (const height of [330, 600, 844, 290]) {
+    rect.height = height;
+    stage.resize();
+    camera.position.copy(stage.targetCamPos);
+    camera.lookAt(stage.targetCamLook);
+    camera.updateMatrixWorld();
+    const point = new THREE.Vector3();
+    for (const mesh of farmers) {
+      const positions = mesh.geometry.attributes.position;
+      for (let i = 0; i < positions.count; i++) {
+        point.fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld).project(camera);
+        assert.ok(Math.max(Math.abs(point.x), Math.abs(point.y)) < 1, 'cropped at ' + point.toArray());
+      }
+    }
+  }
+});
+
+function delayedAudio(t, manifest) {
+  const decoded = Promise.withResolvers();
+  const played = [];
+  const audio = audioFixture(t, class extends Context {
+    decodeAudioData() { return decoded.promise; }
+    createGain() {
+      return { ...super.createGain(), gain: { cancelScheduledValues() {}, setTargetAtTime() {},
+        setValueAtTime() {}, linearRampToValueAtTime() {} } };
+    }
+    createBufferSource() { return { connect() {}, start() { played.push(this.buffer); } }; }
+  }, manifest);
+  audio._tone = () => played.push('synth');
+  window.setTimeout = fn => { window.tick = fn; return 1; };
+  globalThis.document = { hidden: false };
+  t.after(() => delete globalThis.document);
+  return { audio, decoded, played };
+}
+
+test('first farmer click waits for voice decode', async t => {
+  const { audio, decoded, played } = delayedAudio(t, { voices: { 'early-bird': ['bird.ogg'] } });
+  audio.playVoice('early-bird', { force: true });
+  await new Promise(setImmediate);
+  assert.deepEqual(played, []);
+  decoded.resolve('bird');
+  await new Promise(setImmediate);
+  assert.deepEqual(played, ['bird']);
+});
+
+test('music toggle waits for recorded season loop', async t => {
+  const { audio, decoded, played } = delayedAudio(t, { music: { spring: 'spring.ogg' } });
+  audio.musicEnabled = true;
+  audio.unlock();
+  audio.toggleMusic();
+  await new Promise(setImmediate);
+  audio.toggleMusic();
+  window.tick();
+  assert.equal(audio.musicStep, 0);
+  decoded.resolve('spring');
+  await new Promise(setImmediate);
+  assert.deepEqual(played, ['spring']);
+});
+
+test('music reenabled during decode never doubles the loop', async t => {
+  const { audio, decoded, played } = delayedAudio(t, { music: { spring: 'spring.ogg' } });
+  audio.toggleMusic();
+  await new Promise(setImmediate);
+  audio.toggleMusic();
+  audio.toggleMusic();
+  window.tick();
+  assert.deepEqual(played, []);
+  decoded.resolve('spring');
+  await new Promise(setImmediate);
+  assert.deepEqual(played, ['spring']);
+});
+
+test('turning music back on cancels a stale season decode', async t => {
+  const { audio, decoded, played } = delayedAudio(t, { music: { spring: 'spring.ogg', summer: 'summer.ogg' } });
+  audio.toggleMusic();
+  decoded.resolve('spring');
+  await new Promise(setImmediate);
+  const summer = Promise.withResolvers();
+  audio.ctx.decodeAudioData = () => summer.promise;
+  audio.musicFilter.frequency.setTargetAtTime = () => {};
+  audio.setSeason('summer');
+  audio.toggleMusic();
+  audio.setSeason('spring');
+  audio.toggleMusic();
+  summer.resolve('summer');
+  await new Promise(setImmediate);
+  assert.deepEqual(played, ['spring']);
+});
+
+test('a failed recording still allows synth music', async t => {
+  const { audio, decoded, played } = delayedAudio(t, { music: { spring: 'spring.ogg' } });
+  audio.toggleMusic();
+  await new Promise(setImmediate);
+  decoded.reject(new Error('unsupported codec'));
+  await new Promise(setImmediate);
+  window.tick();
+  assert.ok(played.includes('synth'));
 });

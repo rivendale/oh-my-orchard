@@ -27,6 +27,8 @@ import {
   getCalendarSeason,
   getSaplingCosts,
   getForecast,
+  getResolvingForecastEvent,
+  drawEventCard,
 } from '../engine.js';
 import {
   PLAYER_EMOJIS,
@@ -737,4 +739,76 @@ test('Co-winners all rank 1 in the standings (#8)', () => {
   const s = getMatchStandings(g);
   assert.deepEqual(s.filter((r) => r.isWinner).map((r) => r.rank), [1, 1]);
   assert.deepEqual(s.filter((r) => !r.isWinner).map((r) => r.rank), [3, 4]);
+});
+
+test('each fruit points back to its favorite and dud farmers', () => {
+  for (const f of FRUITS) {
+    assert.equal(CHARACTERS.find(c => c.id === f.favorite)?.favoriteFruit, f.id);
+    assert.equal(CHARACTERS.find(c => c.id === f.dud)?.dudFruit, f.id);
+  }
+});
+
+test('insurance tracks every eligible premium separately from zero claims', () => {
+  const g = createGame({ seed: 4, pace: 'endless' });
+  const human = g.players[0];
+  assert.throws(() => applyPlayerAction(g, human, { type: 'buy_insurance' }), /Round 1/);
+  human.bucks = 4;
+  g.round = 2;
+  assert.throws(() => applyPlayerAction(g, human, { type: 'buy_insurance' }), /Need \$5/);
+  assert.equal(g.stats.insurancePremiums, 0);
+  human.bucks = 60;
+  for (let round = 2; round <= 12; round++) {
+    applyPlayerAction(g, human, { type: 'buy_insurance' });
+    resolveRound(g);
+    assert.equal(g.stats.insurancePremiums, (round - 1) * 5);
+    assert.equal(g.stats.insurancePayouts, 0);
+    advanceToNextRound(g);
+  }
+});
+
+test('forecast depth follows the viewing farmer', () => {
+  const g = createGame({ seed: 17 });
+  const [human, ai] = g.players;
+  for (const owner of [human, ai]) {
+    for (const p of [human, ai]) p.structures = p === owner ? ['weather-vane'] : [];
+    assert.equal(getForecast(g, ai).length, owner === ai ? 3 : 2);
+    assert.equal(getForecast(g).length, owner === human ? 3 : 2);
+  }
+});
+
+for (const depth of [2, 3]) {
+  test('Endless forecasts ' + depth + ' actual draws across reshuffles', () => {
+    let g = createGame({ seed: 5, pace: 'endless' });
+    if (depth === 3) g.players[0].structures.push('weather-vane');
+    const expected = new Map();
+    for (let round = 1; round <= 39; round++) {
+      const rng = g._rng.getState();
+      const forecast = getForecast(g);
+      assert.equal(forecast.length, depth, 'round ' + round);
+      assert.equal(getResolvingForecastEvent(g).cardId, forecast[0].cardId);
+      assert.equal(g._rng.getState(), rng);
+      forecast.forEach((card, i) => {
+        if (expected.has(round + i)) assert.equal(card.cardId, expected.get(round + i));
+        expected.set(round + i, card.cardId);
+      });
+      if (round === 18) g = deserializeState(JSON.parse(JSON.stringify(serializeState(g))));
+      if (round > 1) applyPlayerAction(g, g.players[0], { type: 'extra_work' });
+      assert.equal(resolveRound(g).event.cardId, expected.get(round));
+      assert.equal(getForecast(g)[0].cardId, expected.get(round + 1));
+      advanceToNextRound(g);
+    }
+  });
+}
+
+test('Endless reshuffles keep the dice stream aligned and Classic blind', () => {
+  const g = createGame({ seed: 9, pace: 'endless' });
+  const blind = deserializeState(JSON.parse(JSON.stringify(serializeState(g))));
+  blind.mode = 'classic';
+  for (let i = 0; i < 40; i++) {
+    assert.deepEqual(getForecast(blind), []);
+    assert.equal(getResolvingForecastEvent(blind), null);
+    drawEventCard(g);
+    drawEventCard(blind);
+    assert.equal(g._rng.getState(), blind._rng.getState());
+  }
 });
