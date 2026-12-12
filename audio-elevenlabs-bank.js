@@ -43,6 +43,7 @@ export class ElevenLabsAudioBank {
     this.buffers = new Map();
     this.bags = new Map();
     this.voiceBags = new Map();
+    this.reactionLoads = new Map();
     this.activeMusic = null;
     this.lastVoiceAt = 0;
     this.voiceCooldownMs = 14_000;
@@ -64,7 +65,7 @@ export class ElevenLabsAudioBank {
       this._preloadBag(this.voiceBags, charId, files);
     }
     for (const [cue, file] of Object.entries(this.manifest.reactions || {})) {
-      this._preloadBag(this.voiceBags, cue, [file]);
+      this.reactionLoads.set(cue, this._preloadBag(this.voiceBags, cue, [file]));
     }
     return true;
   }

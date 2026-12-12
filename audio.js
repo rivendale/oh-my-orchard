@@ -112,7 +112,12 @@ export class OrchardAudio {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
-      this.ctx = new AC();
+      try {
+        this.ctx = new AC();
+      } catch {
+        // Leave the context unset so a later gesture can try again.
+        return;
+      }
 
       // Master glue compressor -> ceiling limiter (-1.5 dBFS) -> master mute gain
       const glue = this.ctx.createDynamicsCompressor();
@@ -163,7 +168,8 @@ export class OrchardAudio {
 
       this._buildNoiseBuffers();
       this.bank = new ElevenLabsAudioBank(this.ctx, { sfxBus: this.sfxBus, musicBus: this.musicBus });
-      this.bank.init().then(() => {
+      this.bankReady = this.bank.init();
+      this.bankReady.then(() => {
         if (!this.muted && this.musicEnabled && this.bank?.hasMusicFor(this.currentSeason)) {
           this.bank.playSeasonLoop(this.currentSeason);
         }
@@ -171,7 +177,11 @@ export class OrchardAudio {
     }
 
     if (this.ctx.state !== 'running') {
-      this.ctx.resume().catch(() => {});
+      try {
+        this.ctx.resume().catch(() => {});
+      } catch {
+        return;
+      }
     }
     if (!this.muted && this.ambienceEnabled && !this.ambienceNodes) {
       this.startAmbience();
@@ -456,7 +466,15 @@ export class OrchardAudio {
 
   playReaction(charId, verdict) {
     if (this.muted) return false;
-    return this.playVoice(`${charId}-${verdict}`, { force: true });
+    this.unlock();
+    if (!this.bank) return false;
+    const cue = `${charId}-${verdict}`;
+    // Resuming a pending roll can present the result on the very first gesture.
+    if (this.bank.hasVoice(cue)) return this.playVoice(cue, { force: true });
+    this.bankReady?.then(() => this.bank.reactionLoads.get(cue))
+      .then(() => this.playVoice(cue, { force: true }))
+      .catch(() => {});
+    return false;
   }
 
   playPop() {

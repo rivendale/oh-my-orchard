@@ -164,14 +164,20 @@ const STAND_CUSTOMERS = [
 
 /** Mulberry32 deterministic PRNG so seeded/Daily runs and tests repeat identically. */
 export function makeRng(seed) {
-  let a = (Number(seed) >>> 0) || 0x9e3779b9;
-  return () => {
+  return rngFromState((Number(seed) >>> 0) || 0x9e3779b9);
+}
+
+// A running generator can reach zero even though a zero seed uses the default.
+function rngFromState(a) {
+  const next = () => {
     a |= 0;
     a = (a + 0x6d2b79f5) | 0;
     let t = Math.imul(a ^ (a >>> 15), 1 | a);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  next.getState = () => a >>> 0;
+  return next;
 }
 
 export function shuffle(arr, rng) {
@@ -1288,6 +1294,7 @@ export function serializeState(state) {
   const { _rng, ...rest } = state;
   return {
     ...rest,
+    rngState: _rng?.getState?.(),
     targets: {
       groves: Number.isFinite(state.targets.groves) ? state.targets.groves : null,
       bucks: Number.isFinite(state.targets.bucks) ? state.targets.bucks : null,
@@ -1380,7 +1387,9 @@ export function deserializeState(snap) {
       : [];
 
   const seed = Number.isFinite(Number(snap.seed)) ? (Number(snap.seed) >>> 0) : 20261210;
-  const rng = makeRng((seed ^ (round * 2654435761)) >>> 0);
+  const rng = Number.isInteger(snap.rngState) && snap.rngState >= 0 && snap.rngState <= 0xffffffff
+    ? rngFromState(snap.rngState)
+    : makeRng((seed ^ (round * 2654435761)) >>> 0);
   const eventDeck = validEvents(snap.eventDeck);
   const eventDiscard = validEvents(snap.eventDiscard);
   const finalEventDeck = eventDeck.length + eventDiscard.length > 0 ? eventDeck : buildEventDeck(rng);
