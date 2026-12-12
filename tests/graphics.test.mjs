@@ -101,16 +101,67 @@ function postShaders() {
 
 const [horizontal, composite] = postShaders();
 
-test('meadow fog clears the barn and the ridge leaves room for both painted layers', t => {
+function desktopStage(t, width = 1366, height = 640) {
   const ctx = new Proxy({}, {get: () => () => ctx});
   globalThis.document = {createElement: () => ({getContext: () => ctx})};
   t.after(() => { delete globalThis.document; });
-  const d = new stage.Orchard3DDiorama({getBoundingClientRect: () => ({width: 1100, height: 500})});
+  const d = new stage.Orchard3DDiorama({getBoundingClientRect: () => ({width, height})});
   d.renderer = {setSize() {}};
   d._createScene(stage.tierSettings(0));
   d.ready = true;
   d.resize();
   d.camera.updateMatrixWorld();
+  return d;
+}
+
+test('spring petals use blossom pink', () => {
+  assert.equal(stage.seasonPalette('spring').tint, 0xf7c6d4);
+});
+
+test('seasonal particles stay behind the front beds in both layouts', t => {
+  const d = desktopStage(t);
+  const matrix = new THREE.Matrix4();
+  let nearest = -Infinity;
+  for (let i = 0; i < d.motes.count; i++) {
+    d.motes.getMatrixAt(i, matrix);
+    nearest = Math.max(nearest, matrix.elements[14]);
+  }
+  for (const expanded of [false, true]) {
+    const backEdge = d._slotToWorld(expanded ? 15 : 11, expanded).z - 0.46;
+    assert.ok(nearest < backEdge, `nearest z ${nearest} reaches front beds at ${backEdge}`);
+  }
+});
+
+test('particle size limit projects to 12 pixels at any depth and canvas height', () => {
+  for (const [height, projectionY] of [[640, 3], [1080, 3.08], [800, 1.3]]) {
+    const limit = stage.particleSizeLimit(height, projectionY);
+    for (const depth of [2, 6, 12]) {
+      const pixelsPerUnit = height * projectionY / (2 * depth);
+      assert.ok(Math.abs(limit * depth * pixelsPerUnit - 12) < 1e-9);
+    }
+  }
+});
+
+test('all four seasons cap the animated diameter on the desktop stage', t => {
+  const d = desktopStage(t);
+  const {uniforms, vertexShader} = d.motes.material;
+  const focal = 320 * d.camera.projectionMatrix.elements[5];
+  const oversized = [];
+  for (const season of ['spring', 'summer', 'autumn', 'winter']) {
+    d.setSeason(season);
+    const size = uniforms.size.value;
+    const cap = uniforms.sizeLimit?.value ?? Infinity;
+    for (const depth of [2, 6, 12]) {
+      const pixels = Math.min(size, cap * depth) * focal / depth;
+      if (pixels > 12 + 1e-9) oversized.push(`${season} at ${depth} m reaches ${pixels.toFixed(2)} px`);
+    }
+  }
+  assert.deepEqual(oversized, []);
+  assert.match(vertexShader, /min\(size, -view.z \* sizeLimit\)/);
+});
+
+test('meadow fog clears the barn and the ridge leaves room for both painted layers', t => {
+  const d = desktopStage(t, 1100, 500);
   d.ground.updateMatrixWorld();
   const {near, far} = d.scene.fog;
   const depth = point => -point.clone().applyMatrix4(d.camera.matrixWorldInverse).z;

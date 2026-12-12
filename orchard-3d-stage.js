@@ -72,7 +72,7 @@ const SEASON_THEMES = {
     skyMid: '#e6f4dc',
     skyBot: '#f8efd4',
     hills: '#a5bfaa', treeline: '#658e79',
-    particle: 'petal', tint: 0xffb5c9, speed: 0.44, size: 0.077,
+    particle: 'petal', tint: 0xf7c6d4, speed: 0.44, size: 0.064,
     grassA: '#6fa44c',
     grassB: '#86ba5b',
     path: '#c9a875',
@@ -306,16 +306,22 @@ function makeSkyTexture(theme) {
   return tex;
 }
 
+// A unit at depth d projects to height * projectionY / (2 * d) CSS pixels.
+export function particleSizeLimit(height, projectionY) {
+  return 12 * 2 / (height * projectionY);
+}
+
 // One draw call. Instance translations seed independent billboard trajectories.
 function makeParticles(time) {
   const material = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
     uniforms: {
       time, speed: {value: 0}, size: {value: 0}, tint: {value: new THREE.Color()},
-      shape: {value: 0},
+      shape: {value: 0}, sizeLimit: {value: 0},
     },
     vertexShader: `
-      uniform float time, speed, size;
+      uniform float time, speed, size, sizeLimit;
+      uniform int shape;
       varying vec2 vUv;
       void main() {
         vUv = uv * 2.0 - 1.0;
@@ -326,7 +332,10 @@ function makeParticles(time) {
         center.x += 0.45 * sin(phase * 0.7) + 0.2 * sin(time);
         vec4 view = modelViewMatrix * vec4(center, 1.0);
         float c = cos(phase), s = sin(phase);
-        view.xy += mat2(c, s, -s, c) * position.xy * size * (1.0 + 0.3 * c);
+        float diameter = min(size, -view.z * sizeLimit);
+        vec2 offset = position.xy * diameter;
+        if (shape == 1 || shape == 2) offset.x *= 0.72 + 0.28 * sin(phase * 1.6);
+        view.xy += mat2(c, s, -s, c) * offset;
         gl_Position = projectionMatrix * view;
       }`,
     fragmentShader: `
@@ -340,6 +349,9 @@ function makeParticles(time) {
         if (shape == 2) edge = abs(p.x) * 1.5 + p.y * p.y;
         float alpha = 0.82 * (1.0 - smoothstep(0.68, 1.0, edge));
         vec3 color = tint * (shape == 2 && p.x < 0.0 ? 0.7 : 1.0);
+        if (shape == 1) {
+          color *= mix(vec3(0.92, 0.65, 0.74), vec3(1.0), smoothstep(0.0, 0.8, edge));
+        }
         gl_FragColor = vec4(color, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -347,9 +359,13 @@ function makeParticles(time) {
   });
   const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(), material, PARTICLE_CAP);
   const random = seededRandom(367);
+  // The initial front row is farther from the lens than the expanded one.
+  // Drift only changes x and y, so the entire fall stays behind both rows.
+  const front = slotToWorld(BED.initial - 1).z - BED.radius;
+  const back = -5;
   const transform = new THREE.Matrix4();
   for (let i = 0; i < PARTICLE_CAP; i++) {
-    mesh.setMatrixAt(i, transform.makeTranslation(random() * 14 - 7, random() * 4.5, random() * 8 - 5));
+    mesh.setMatrixAt(i, transform.makeTranslation(random() * 14 - 7, random() * 4.5, back + random() * (front - back)));
   }
   mesh.frustumCulled = false;
   return mesh;
@@ -1095,6 +1111,7 @@ export class Orchard3DDiorama {
     const half = aspect < DESIGN_ASPECT ? Math.atan((Math.tan(baseHalf) * DESIGN_ASPECT) / aspect) : baseHalf;
     this.camera.fov = Math.min(75, THREE.MathUtils.radToDeg(half * 2));
     this.camera.updateProjectionMatrix();
+    this.motes.material.uniforms.sizeLimit.value = particleSizeLimit(h, this.camera.projectionMatrix.elements[5]);
   }
 
   async _loadPost() {
