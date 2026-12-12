@@ -456,6 +456,7 @@ export class Orchard3DDiorama {
   async syncState({ charId, groves, structures, endless, threatenedFruit, expanded, lastPlantedId }) {
     if (!this.ready) return;
     const seq = ++this.syncSeq;
+    this.expanded = Boolean(expanded);
 
     // 1. Sync soil pad layout
     const visibleSlots = expanded ? 16 : 12;
@@ -578,6 +579,37 @@ export class Orchard3DDiorama {
     }
   }
 
+  /** Price tags are DOM elements (crisp text, screen readers): in 3D mode each sits under its own tree. */
+  attachTagLayer(layerEl) {
+    this.tagLayer = layerEl || null;
+  }
+
+  _placeTags() {
+    if (!this.tagLayer) return;
+    const tags = this.tagLayer.querySelectorAll('.tree-tag[data-slot]');
+    if (!tags.length) return;
+    // Read every rectangle first, then write, so a frame costs one layout.
+    const cr = this.canvas.getBoundingClientRect();
+    const v = this._tagVec || (this._tagVec = new THREE.Vector3());
+    const out = [];
+    for (const tag of tags) {
+      const slot = Number(tag.dataset.slot);
+      const entry = this.plotEntries && this.plotEntries.get(slot);
+      const p = entry ? entry.group.position : this._slotToWorld(slot, this.expanded);
+      v.set(p.x, 0.02, p.z + 0.42).project(this.camera);
+      const pr = tag.parentElement.getBoundingClientRect();
+      const x = cr.left + ((v.x + 1) / 2) * cr.width - pr.left;
+      const y = cr.top + ((1 - v.y) / 2) * cr.height - pr.top;
+      const off = v.z > 1 || v.x < -1.05 || v.x > 1.05 || v.y < -1.05 || v.y > 1.05;
+      out.push([tag, x, y, off]);
+    }
+    for (const [tag, x, y, off] of out) {
+      tag.style.setProperty('--tag-x', `${x.toFixed(1)}px`);
+      tag.style.setProperty('--tag-y', `${y.toFixed(1)}px`);
+      tag.classList.toggle('tag-offscreen', off);
+    }
+  }
+
   resize() {
     if (!this.ready || !this.canvas) return;
     const rect = this.canvas.getBoundingClientRect();
@@ -640,6 +672,7 @@ export class Orchard3DDiorama {
     }
 
     this.renderer.render(this.scene, this.camera);
+    this._placeTags();
   }
 }
 

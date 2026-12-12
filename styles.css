@@ -1952,3 +1952,60 @@ html, body {
 .start-picker-layout:has(> #char-spotlight.hidden) {
   grid-template-columns: 1fr;
 }
+
+/* 3D mode: each price tag sits under its own 3D tree (the diorama projects --tag-x / --tag-y every frame). */
+.orchard-stage.mode-3d .tree-tag[data-slot] {
+  left: 0;
+  top: 0;
+  bottom: auto;
+  transform: translate(var(--tag-x, -9999px), var(--tag-y, -9999px)) translate(-50%, 0);
+  z-index: 5;
+}
+
+.orchard-stage.mode-3d .tree-tag.tag-offscreen {
+  visibility: hidden;
+}
+
+@media (max-width: 640px) {
+  .orchard-stage.mode-3d .tree-tag .tag-name {
+    display: none;
+  }
+
+  .orchard-stage.mode-3d .tree-tag[data-slot] {
+    padding: 1px 5px;
+    font-size: 0.66rem;
+  }
+}
+
+/* The die badge holds a die glyph and a digit: keep them on one line at any font width (homelab's rc2 phone shot
+   wrapped the digit under the glyph and clipped it), and never let a long event title squeeze the badge. */
+.die-face {
+  white-space: nowrap;
+  line-height: 1;
+  flex-shrink: 0;
+  height: auto;
+  min-height: 38px;
+}
+
+@media (max-width: 640px) {
+  /* On a phone only the Start buttons stay pinned; Mode, Goal and Farmers scroll with the cards, so the pinned
+     bar is one button tall instead of covering the second row of farmer cards. */
+  /* display: contents lifts the controls and the buttons into the scrolling card, so the sticky button row is
+     pinned to the card (a sticky element cannot leave its parent). */
+  #start-modal .setup-bar {
+    display: contents;
+  }
+
+  #start-modal .setup-controls {
+    padding-top: 12px;
+  }
+
+  #start-modal .start-actions {
+    position: sticky;
+    bottom: -20px;
+    background: var(--cream);
+    padding: 10px 0 12px;
+    z-index: 5;
+    box-shadow: 0 -10px 20px rgba(44, 30, 20, 0.14);
+  }
+}
