@@ -451,6 +451,7 @@ export function initFarmStand(state) {
 export function canFulfillStandOrder(state, player = state?.players?.[0]) {
   if (!state?.targets?.endless || !state.farmStand?.currentOrder || !player) return false;
   if (state.phase !== 'action' || state.farmStand.deliveredThisRound) return false;
+  if (player.actedThisRound) return false; // the receipt's start is taken when the player acts (#8 read, point 2)
   for (const item of state.farmStand.currentOrder.items) {
     const owned = player.groves.filter((g) => g.fruitId === item.fruitId).length;
     if (owned < item.count) return false;
@@ -473,6 +474,9 @@ export function fulfillStandOrder(state) {
     return { ok: false, reason: 'Already completed a Roadside Farm Stand order this round.' };
   }
   const human = state.players[0];
+  if (human.actedThisRound) {
+    return { ok: false, reason: 'Deliver to the Farm Stand before you plant or work this round.' };
+  }
   if (!canFulfillStandOrder(state, human)) {
     return { ok: false, reason: 'Grow the requested fruit groves to fulfill this villager order.' };
   }
@@ -779,14 +783,13 @@ export function evaluateTradeOffer(state, fromPlayer, toPlayer, giveGroveId, wan
   let humanRiskDelta = 0;
   let aiRiskDelta = 0;
   if (resolvingEv && resolvingEv.kind === 'disaster') {
+    // exposed groves before and after the swap; a Scarecrow shields one, as in getEventExposure (#8 read, point 3)
     const fRisk = resolvingEv.fruit;
-    if (give.fruitId === fRisk && want.fruitId !== fRisk) {
-      humanRiskDelta = -1;
-      aiRiskDelta = +1;
-    } else if (want.fruitId === fRisk && give.fruitId !== fRisk) {
-      humanRiskDelta = +1;
-      aiRiskDelta = -1;
-    }
+    const exposed = (p, n) => Math.max(0, n - ((p.structures || []).includes('scarecrow') ? 1 : 0));
+    const count = (p) => p.groves.filter((g) => g.fruitId === fRisk).length;
+    const move = (give.fruitId === fRisk ? -1 : 0) + (want.fruitId === fRisk ? 1 : 0); // the human's change in fRisk groves
+    humanRiskDelta = exposed(fromPlayer, count(fromPlayer) + move) - exposed(fromPlayer, count(fromPlayer));
+    aiRiskDelta = exposed(toPlayer, count(toPlayer) - move) - exposed(toPlayer, count(toPlayer));
   }
 
   const metrics = {

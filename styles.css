@@ -836,6 +836,13 @@ html, body {
    the card (#8 read: at 1280x720 the rows and the button sat below the card's fold). The bar stays sticky as a backstop. */
 @media (min-width: 961px) and (max-height: 820px) {
   .event-cinema { aspect-ratio: 16 / 3.6; }
+}
+/* Medium-height desktop windows (821 to 1000px tall) with 6 players: the film shrinks less, and the bar stays
+   sticky at every desktop height, so Next Round is always in the card (#8 second read, point 1). */
+@media (min-width: 961px) and (min-height: 821px) and (max-height: 1000px) {
+  .event-cinema { aspect-ratio: 16 / 5.5; }
+}
+@media (min-width: 961px) {
   .event-actions {
     position: sticky;
     bottom: 0;

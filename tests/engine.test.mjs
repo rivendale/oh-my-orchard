@@ -521,3 +521,53 @@ test('Wave 3 (OMO-15): Endless Roadside Farm Stand fulfills orders, upgrades sta
   assert.equal(restored.farmStand.stars, 2);
   assert.ok(restored.farmStand.currentOrder.items.length >= 1);
 });
+
+// #8 vendor read, point 2: a Farm Stand delivery must show in the round's receipt. The receipt's start is taken when
+// the player acts, so a delivery after acting would add money the receipt never shows.
+const receiptSum = (line) => {
+  const start = Number(/^Start \$(\d+)/.exec(line)[1]);
+  const terms = [...line.matchAll(/([+−]) \$(\d+)/g)].reduce((s, [, sign, n]) => s + (sign === '+' ? 1 : -1) * Number(n), 0);
+  return { total: start + terms, after: Number(/= \$(\d+)$/.exec(line)[1]) };
+};
+const ownOrder = (g, human) => {
+  for (const it of g.farmStand.currentOrder.items) {
+    const have = human.groves.filter((gr) => gr.fruitId === it.fruitId).length;
+    for (let k = have; k < it.count; k++) human.groves.push({ id: `own-${it.fruitId}-${k}`, fruitId: it.fruitId, slot: human.groves.length });
+  }
+};
+test('Farm Stand: no delivery after acting this round, and a delivery before acting adds up in the receipt (#8)', () => {
+  const g = createGame({ humanCharId: 'early-bird', playerCount: 2, pace: 'endless', seed: 3030 });
+  const human = g.players[0];
+  ownOrder(g, human);
+  applyPlayerAction(g, human, { type: 'buy_nursery', nurseryIndex: 0 });
+  assert.equal(canFulfillStandOrder(g, human), false, 'the stand is closed once the player has acted');
+  assert.equal(fulfillStandOrder(g).ok, false);
+  const r1 = resolveRound(g).results?.[0] ?? g.lastResults?.[0];
+  const s1 = receiptSum(r1.receiptLine);
+  assert.equal(s1.total, s1.after, r1.receiptLine);
+  advanceToNextRound(g);
+
+  ownOrder(g, human);
+  assert.equal(fulfillStandOrder(g).ok, true, 'delivering before acting still works');
+  applyPlayerAction(g, human, { type: 'extra_work' });
+  const r2 = resolveRound(g).results?.[0] ?? g.lastResults?.[0];
+  const s2 = receiptSum(r2.receiptLine);
+  assert.equal(s2.total, s2.after, r2.receiptLine);
+  assert.equal(s2.after, human.bucks);
+});
+
+// #8 second read, point 3: a Scarecrow shields one grove from a disaster, so it changes the trade's storm risk too.
+test('Trade risk counts the Scarecrow, as storm exposure does (#8)', () => {
+  const g = createGame({ humanCharId: 'early-bird', playerCount: 2, mode: 'living', pace: 'standard', seed: 1 });
+  const [human, ai] = g.players;
+  ai.charId = 'trader-fox';
+  human.groves = [{ id: 'h1', fruitId: 'olive', slot: 0 }];
+  ai.groves = [{ id: 'a1', fruitId: 'apple', slot: 0 }];
+  ai.structures = ['scarecrow'];
+  g.eventDeck.push({ ...g.eventDeck.find((e) => e.id === 'frost') ?? { id: 'frost', kind: 'disaster', num: 4, fruit: 'olive', name: 'Hard Frost', icon: '❄️' } });
+  const r = evaluateTradeOffer(g, human, ai, 'h1', 'a1');
+  assert.equal(r.aiRiskDelta, 0, 'the olive the AI takes is shielded by its Scarecrow');
+  assert.equal(r.humanRiskDelta, -1, 'the human gives up an exposed olive');
+  human.structures = ['scarecrow'];
+  assert.equal(evaluateTradeOffer(g, human, ai, 'h1', 'a1').humanRiskDelta, 0, "the human's olive was shielded");
+});

@@ -1145,7 +1145,8 @@ function openInventoryModal(opener = null) {
   if (!state) return;
   audio.playClick();
   const human = state.players[0];
-  const resolvingEv = state.mode === 'living' ? getResolvingForecastEvent(state) : null;
+  // during the event phase the deck's top is next round's card, not this round's (#8 read, point 4)
+  const resolvingEv = state.mode === 'living' && state.phase === 'action' ? getResolvingForecastEvent(state) : null;
   const summary = getOrchardSummary(human, state, resolvingEv);
 
   const pressNote = summary.ciderBonus > 0 ? ` ($${summary.baseIncome} base + $${summary.ciderBonus} Cider Press)` : '';
