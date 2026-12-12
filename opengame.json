@@ -1,0 +1,8 @@
+{
+  "title": "Oh! My Orchard!",
+  "kind": "game",
+  "genre": "strategy",
+  "controls": ["mouse"],
+  "players": "single",
+  "build": { "command": "npm run build", "output": "dist" }
+}
