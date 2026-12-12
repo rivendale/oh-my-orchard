@@ -1631,6 +1631,25 @@ html, body {
 .inventory-row-left { display: flex; align-items: center; gap: 8px; }
 .inventory-row img { width: 32px; height: 32px; object-fit: contain; }
 
+/* Phones and narrow windows only (#13). A short desktop window, such as OpenGame's embedded player under 620 px tall,
+   keeps the banner inside the stage and the stage's filter, as in jam-rc1. The fixed banner is opaque: at 0.94 alpha the
+   sidebar text that scrolls under it showed through. */
+@media (max-width: 960px) {
+  .event-banner {
+    position: fixed;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(560px, calc(100vw - 16px));
+    max-height: calc(100dvh - 20px);
+    z-index: 40;
+    background: #fbf5e6; /* --panel-bg without its alpha */
+  }
+  .orchard-stage {
+    filter: none !important;
+  }
+}
+
 @media (max-width: 960px), (max-height: 620px) {
   html, body {
     overflow-y: auto;
@@ -1647,15 +1666,6 @@ html, body {
   .hud-pill {
     max-width: 100%;
   }
-  .event-banner {
-    position: fixed;
-    top: 10px;
-    left: 50%;
-    transform: translateX(-50%);
-    width: min(560px, calc(100vw - 16px));
-    max-height: calc(100dvh - 20px);
-    z-index: 40;
-  }
   .event-cinema {
     aspect-ratio: 16 / 5.5;
   }
@@ -1666,7 +1676,6 @@ html, body {
   }
   .orchard-stage {
     min-height: 320px;
-    filter: none !important;
   }
   .sidebar {
     border-left: 0;
