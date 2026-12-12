@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as stage from '../orchard-3d-stage.js';
+import * as THREE from '../vendor/three/three.module.js';
+import { createPost } from '../orchard-post.js';
 
 const slow = Array(120).fill(21);
 test('quality waits for 120 frames and uses the two middle times, strictly over 20 ms', () => {
@@ -79,4 +81,69 @@ test('disabled stage defers seasonal texture work and skips initialization', () 
   d.setSeason = id => applied.push(id);
   d.setEnabled(true);
   assert.deepEqual(applied, ['autumn']);
+});
+
+// Inspect the actual pass materials without requiring WebGL on the Node runner.
+function postShaders() {
+  const shaders = [];
+  const post = createPost({
+    extensions: {has: () => true},
+    getDrawingBufferSize: size => size.set(1100, 500),
+    setRenderTarget() {},
+    render(object) {
+      if (object.material) shaders.push(object.material.fragmentShader);
+    },
+  }, new THREE.PerspectiveCamera());
+  post.render(new THREE.Scene());
+  post.dispose();
+  return shaders;
+}
+
+const [horizontal, composite] = postShaders();
+
+test('meadow fog clears the barn and the ridge leaves room for both painted layers', t => {
+  const ctx = new Proxy({}, {get: () => () => ctx});
+  globalThis.document = {createElement: () => ({getContext: () => ctx})};
+  t.after(() => { delete globalThis.document; });
+  const d = new stage.Orchard3DDiorama({getBoundingClientRect: () => ({width: 1100, height: 500})});
+  d.renderer = {setSize() {}};
+  d._createScene(stage.tierSettings(0));
+  d.ready = true;
+  d.resize();
+  d.camera.updateMatrixWorld();
+  d.ground.updateMatrixWorld();
+  const {near, far} = d.scene.fog;
+  const depth = point => -point.clone().applyMatrix4(d.camera.matrixWorldInverse).z;
+  const barnBack = depth(new THREE.Vector3(-4.35, 0, -5.3));
+  assert.ok(near > barnBack, `fog begins at ${near} m inside the farm`);
+  const positions = d.ground.geometry.attributes.position;
+  let visibleRidgePoints = 0;
+  for (let i = 0; i < positions.count; i++) {
+    const point = new THREE.Vector3().fromBufferAttribute(positions, i).applyMatrix4(d.ground.matrixWorld);
+    const screen = point.clone().project(d.camera);
+    if (Math.abs(screen.x) > 1 || point.z > -7.99) continue;
+    visibleRidgePoints++;
+    const fog = THREE.MathUtils.smoothstep(depth(point), near, far);
+    assert.ok(fog > 0 && fog < 0.25, `ridge fog fraction ${fog}`);
+    // Painted hills and treeline start by row 199 of the 1024px sky.
+    assert.ok((1 - screen.y) * 512 > 199, 'ridge hides the painted layers');
+  }
+  assert.ok(visibleRidgePoints > 0, 'no ridge points in view');
+});
+
+test('ordinary surfaces and saturated single channels cannot seed bloom', () => {
+  const [, low, high] = horizontal.match(/energy = smoothstep\(([\d.]+), ([\d.]+)/);
+  assert.ok(+low >= 0.9, `bloom begins at ${low} linear intensity`);
+  assert.ok(+high > +low && +high <= 1, 'the painted sun must reach the bloom range');
+  assert.match(horizontal, /dot\(rgb, vec3\(0.2126, 0.7152, 0.0722\)\)/);
+});
+
+test('tilt-shift leaves the roof and front plot edges sharp and stays gentle', () => {
+  const [, start, end, center] = composite.match(/defocus = smoothstep\(([\d.]+), ([\d.]+), abs\(vUv.y - ([\d.]+)/);
+  // Projected meadow bounds at the desktop FOV, in bottom-up texture coordinates.
+  for (const y of [0.061, 0.935]) {
+    assert.ok(Math.abs(y - center) <= +start, `blur reaches the farm at y=${y}`);
+  }
+  assert.ok(+end > +start && +end <= 0.5);
+  assert.ok(Number(composite.match(/defocus \* ([\d.]+)/)[1]) <= 0.4);
 });

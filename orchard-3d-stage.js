@@ -589,13 +589,36 @@ export class Orchard3DDiorama {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
-    this.scene = new THREE.Scene();
     this.quality = new URLSearchParams(window.location.search).get('quality');
     this.tier = nextTier(0, [], this.quality);
     const settings = tierSettings(this.tier);
+    this._createScene(settings);
+    this.onPageHide = event => {
+      if (!event.persisted) this.dispose();
+    };
+    window.addEventListener('pagehide', this.onPageHide);
+
+    this.clock = new THREE.Clock();
+    this.ready = true;
+    this.resize();
+    // The canvas changes size when the start modal closes and the HUD reflows, not only on window resize.
+    if (typeof ResizeObserver === 'function') {
+      this.resizeObserver = new ResizeObserver(() => this.resize());
+      this.resizeObserver.observe(this.canvas);
+    }
+    this._loadLandmarkBarn();
+    if (settings.post) this._loadPost();
+    this._loop();
+    return true;
+  }
+
+  _createScene(settings) {
+    this.scene = new THREE.Scene();
     const theme = seasonPalette('spring');
     this.scene.background = makeSkyTexture(theme);
-    this.scene.fog = new THREE.Fog(theme.fog, 6, 21);
+    // View-space depth in meadow view: barn through 13.12 m, ridge at
+    // 15.3–15.5 m. Keep the landmarks clear and feather only the ridge.
+    this.scene.fog = new THREE.Fog(theme.fog, 13.3, 22);
 
     this.camera = new THREE.PerspectiveCamera(36, 16 / 9, 0.1, 65);
     this.targetCamPos = new THREE.Vector3(...CAMERA_PRESETS.meadow.pos);
@@ -615,9 +638,9 @@ export class Orchard3DDiorama {
     this.key.shadow.normalBias = SHADOW_NORMAL_BIAS;
     this.key.shadow.radius = SHADOW_RADIUS;
 
-    this.fill = new THREE.DirectionalLight(0xb8d8ff, 0.72);
+    this.fill = new THREE.DirectionalLight(0xb8d8ff, 0.4);
     this.fill.position.set(-5.0, 3.2, 2.0);
-    const rim = new THREE.DirectionalLight(0xffe5bd, 1.15);
+    const rim = new THREE.DirectionalLight(0xffe5bd, 0.65);
     rim.position.set(-2, 3, -7);
     this.scene.add(rim);
     this.scene.add(this.hemi, this.key, this.fill);
@@ -657,23 +680,6 @@ export class Orchard3DDiorama {
     this.structsGroup = new THREE.Group();
     this.scene.add(this.plotsGroup, this.structsGroup);
     this._createDressing();
-    this.onPageHide = event => {
-      if (!event.persisted) this.dispose();
-    };
-    window.addEventListener('pagehide', this.onPageHide);
-
-    this.clock = new THREE.Clock();
-    this.ready = true;
-    this.resize();
-    // The canvas changes size when the start modal closes and the HUD reflows, not only on window resize.
-    if (typeof ResizeObserver === 'function') {
-      this.resizeObserver = new ResizeObserver(() => this.resize());
-      this.resizeObserver.observe(this.canvas);
-    }
-    this._loadLandmarkBarn();
-    if (settings.post) this._loadPost();
-    this._loop();
-    return true;
   }
 
   _slotToWorld(slot, expanded) {

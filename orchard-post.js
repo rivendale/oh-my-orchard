@@ -10,16 +10,16 @@ const vertexShader = `
   }
 `;
 
-// Share the tilt-shift blur with bloom. Alpha holds highlight energy so
-// saturated fruit can glow even when only one channel is bright.
+// Share the tilt-shift blur with bloom. Threshold linear luminance before
+// filtering so only near-white glints and HDR highlights feed the halo.
 const horizontal = `
   varying vec2 vUv;
   uniform sampler2D source;
   uniform vec2 stepUV;
   vec4 highlight(float offset) {
     vec3 rgb = texture2D(source, vUv + vec2(offset * stepUV.x, 0.0)).rgb;
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float energy = smoothstep(0.76, 1.12, peak) * min(peak, 2.0);
+    float luminance = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+    float energy = smoothstep(0.94, 1.0, luminance);
     return vec4(rgb, energy);
   }
   void main() {
@@ -57,14 +57,17 @@ const composite = `
     vec4 blur = 0.4 * vertical(0.0)
       + 0.24 * (vertical(-1.0) + vertical(1.0))
       + 0.06 * (vertical(-2.0) + vertical(2.0));
-    float defocus = smoothstep(0.19, 0.48, abs(vUv.y - 0.49));
-    vec3 rgb = mix(texture2D(source, vUv).rgb, blur.rgb, defocus * 0.95);
+    float defocus = smoothstep(0.45, 0.50, abs(vUv.y - 0.50));
+    vec3 rgb = mix(texture2D(source, vUv).rgb, blur.rgb, defocus * 0.32);
     rgb *= 1.0 - ao * 0.085;
-    rgb += blur.a * (blur.rgb + vec3(0.32, 0.20, 0.09)) * 0.18;
+    rgb += blur.a * vec3(0.12, 0.10, 0.07);
     vec2 p = vUv * 2.0 - 1.0;
     rgb *= vec3(1.055, 1.0, 0.94) * (1.0 - 0.21 * smoothstep(0.36, 2.0, dot(p,p)));
     gl_FragColor = vec4(rgb, 1.0);
     #include <tonemapping_fragment>
+    // Deepen shadows without an offset or a change to the white point.
+    float value = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+    gl_FragColor.rgb *= mix(0.74, 1.0, smoothstep(0.0, 0.65, value));
     #include <colorspace_fragment>
   }
 `;

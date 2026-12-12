@@ -1,0 +1,83 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Meadow contrast regression</title>
+<!-- From the repository root, prepare the two historical modules alongside the current stage.
+git show origin/main:orchard-3d-stage.js > main-stage.js
+git show af115072:orchard-3d-stage.js | sed 's/orchard-post.js/before-post.js/' > before-stage.js
+git show af115072:orchard-post.js > before-post.js
+python3 -m http.server 8000 --bind 127.0.0.1
+Open http://127.0.0.1:8000/tests/contrast.html?quality=high
+-->
+<base href="/">
+<style>canvas { display:block; width:1100px; height:500px }</style>
+<pre id="results"></pre>
+<script type="module">
+const results = document.querySelector('#results');
+
+function deviation(pixels) {
+  let sum = 0, squared = 0;
+  const count = pixels.length / 4;
+  for (let i = 0; i < pixels.length; i += 4) {
+    const y = 0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2];
+    sum += y;
+    squared += y * y;
+  }
+  return Math.sqrt(squared / count - (sum / count) ** 2);
+}
+
+async function measure(label, path) {
+  const { Orchard3DDiorama } = await import(path);
+  const canvas = document.createElement('canvas');
+  document.body.append(label, canvas);
+  const stage = new Orchard3DDiorama(canvas);
+  const pending = [];
+  for (const method of ['_loadLandmarkBarn', '_loadPost']) {
+    if (!stage[method]) continue;
+    const load = stage[method].bind(stage);
+    stage[method] = () => pending.push(load());
+  }
+  // Main uses Math.random for motes. Freeze animation and compare at DPR 1.
+  let seed = 369;
+  const random = Math.random;
+  try {
+    Math.random = () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 2 ** 32);
+    if (!stage.init()) throw Error('WebGL unavailable');
+  } finally {
+    Math.random = random;
+  }
+  cancelAnimationFrame(stage.rafId);
+  stage.renderer.setPixelRatio(1);
+  stage.resize();
+  stage.clock = {getDelta: () => 0, getElapsedTime: () => 0};
+  pending.push(stage.syncState({
+    charId: 'farmhand-bunny', structures: ['weather-vane'],
+    groves: [{slot: 1, id: 1, fruitId: 'apple'}, {slot: 6, id: 2, fruitId: 'pear'}],
+  }));
+  await Promise.all(pending);
+  if (!stage.barnMesh || !stage.activeCharMesh || !stage.structMeshes.size ||
+      stage.plotEntries.size !== 2 || (label !== 'main' && !stage.post)) {
+    throw Error(label + ' incomplete scene or postprocessing');
+  }
+  stage.clock.getElapsedTime = () => 1;
+  stage._loop();
+  cancelAnimationFrame(stage.rafId);
+  const gl = stage.renderer.getContext();
+  const pixels = new Uint8Array(canvas.width * canvas.height * 4);
+  gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  const sigma = deviation(pixels);
+  if (gl.getError() !== gl.NO_ERROR || !(sigma > 0)) throw Error(label + ' invalid frame');
+  results.textContent += label + ' luminance SD (0–255) = ' + sigma.toFixed(3) + '\n';
+  return sigma;
+}
+
+try {
+  const main = await measure('main', '/main-stage.js');
+  await measure('af115072', '/before-stage.js');
+  const current = await measure('current', '/orchard-3d-stage.js');
+  if (current < main) throw Error('default meadow contrast below main');
+  results.textContent += 'PASS';
+} catch (error) {
+  results.textContent += 'FAIL ' + error;
+  throw error;
+}
+</script>
