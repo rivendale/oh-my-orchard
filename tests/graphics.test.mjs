@@ -5,6 +5,75 @@ import * as THREE from '../vendor/three/three.module.js';
 import { createPost } from '../orchard-post.js';
 
 const slow = Array(120).fill(21);
+for (const [tier, ratio, median, nextTier, nextRatio] of [
+  [0, 2, 33.3, 1, 2],
+  [1, 2, 20, 1, 2],
+  [2, 2, 33.3, 3, 2],
+  [3, 2, 33.3, 3, 1.5],
+  [3, 1.5, 25, 3, 1.25],
+  [3, 1.25, 17.51, 3, 1],
+  [3, 1.5, 17.5, 3, 1.5],
+  [3, 1.25, 16, 3, 1.25],
+  [3, 1.4, 25, 3, 1.25],
+  [3, 1, 33.3, 3, 1],
+  [3, 0.9, 33.3, 3, 0.9],
+]) {
+  test(`tier ${tier} at DPR ${ratio}, ${median} ms -> tier ${nextTier} at DPR ${nextRatio}`, () => {
+    assert.deepEqual(stage.nextQuality(tier, ratio, median), {tier: nextTier, ratio: nextRatio});
+  });
+}
+
+test('strategy and Sprouts share one ratio step per fresh 120-frame median', () => {
+  const d = new stage.Orchard3DDiorama(null);
+  d.tier = 3;
+  const ratios = [2];
+  d.renderer = {getPixelRatio: () => ratios.at(-1), setPixelRatio: ratio => ratios.push(ratio)};
+  let now = 0;
+  d._sampleFrame(now);
+  function frames(count, ms) {
+    for (let i = 0; i < count; i++) d._sampleFrame(now += ms);
+  }
+  frames(60, 19);
+  frames(60, 16);
+  frames(119, 25);
+  assert.deepEqual(ratios, [2]);
+  frames(1, 25);
+  assert.deepEqual(ratios, [2, 1.5]);
+  d.updateSprouts = () => {};
+  frames(120, 16);
+  assert.deepEqual(ratios, [2, 1.5]);
+  frames(120, 18);
+  d.updateSprouts = null;
+  frames(240, 25);
+  assert.deepEqual(ratios, [2, 1.5, 1.25, 1]);
+});
+
+test('high quality ignores sustained slow frames', () => {
+  const d = new stage.Orchard3DDiorama(null);
+  d.quality = 'high';
+  for (let i = 0; i <= 720; i++) d._sampleFrame(i * 33);
+  assert.equal(d.tier, 0);
+  assert.equal(d.lastFrame, null);
+});
+
+test('post targets follow drawing buffer changes at full and half resolution', () => {
+  let ratio = 2;
+  const sizes = [];
+  const post = createPost({
+    extensions: {has: () => true},
+    getDrawingBufferSize: size => size.set(Math.floor(1130 * ratio), Math.floor(669 * ratio)),
+    setRenderTarget(target) {
+      if (target) sizes.push([target.width, target.height]);
+    },
+    render() {},
+  }, new THREE.PerspectiveCamera());
+  post.render(new THREE.Scene());
+  ratio = 1.5;
+  post.render(new THREE.Scene());
+  post.dispose();
+  assert.deepEqual(sizes, [[2260, 1338], [1130, 669], [1695, 1003], [848, 502]]);
+});
+
 test('quality waits for 120 frames and uses the two middle times, strictly over 20 ms', () => {
   assert.equal(stage.nextTier(0, slow.slice(1)), 0);
   const samples = [...Array(60).fill(26), ...Array(59).fill(14), 1];
@@ -55,6 +124,7 @@ test('unknown seasons including inherited names fall back to spring', () => {
 test('stage measures uncapped frame intervals and releases costly resources in order', () => {
   const d = new stage.Orchard3DDiorama(null);
   let released = 0;
+  d.renderer = {getPixelRatio: () => 2};
   d.post = {dispose: () => released++};
   d.key = {shadow: {mapSize: {set(w,h) { this.width = w; }}, map: {dispose: () => released++}}};
   d.motes = {count: 400};
