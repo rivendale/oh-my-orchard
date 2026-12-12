@@ -718,10 +718,10 @@ export class Orchard3DDiorama {
     if (!this.ready) return null;
     const { enabled, cameraPreset } = this;
     const group = new THREE.Group();
-    const soil = this.soilPads[0].clone();
-    soil.visible = true;
-    soil.position.set(0, 0.015, 0);
-    group.add(soil);
+    // Anchor interactive models at the same screen coordinates as their touch targets.
+    const ray = new THREE.Raycaster();
+    const lawn = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const point = new THREE.Vector3();
     this.scene.add(group);
     this.setEnabled(true);
     this.setCameraPreset('meadow');
@@ -733,6 +733,14 @@ export class Orchard3DDiorama {
     };
     return {
       group, load: loadSharedGlb,
+      place: (model, x, y, pixels) => {
+        const camera = this.camera;
+        camera.updateMatrixWorld();
+        ray.setFromCamera({ x: 2*x-1, y: 1-2*y }, camera);
+        if (!ray.ray.intersectPlane(lawn, model.position)) return;
+        const depth = -point.copy(model.position).applyMatrix4(camera.matrixWorldInverse).z;
+        model.scale.setScalar(2 * depth * Math.tan(camera.fov * Math.PI / 360) * pixels / this.canvas.clientHeight);
+      },
       close: () => {
         this.updateSprouts = null;
         this.scene.remove(group);

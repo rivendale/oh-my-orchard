@@ -149,3 +149,101 @@ check('Escape or back can never leave the mode on a blank screen', ({ guardDialo
   assert.equal(d.open, false, 'a deliberate exit stays closed');
   assert.equal(d.opened, 1);
 });
+
+check('all seven friends selectable with matching portraits', ({ start, tap }) => {
+  for (const id of ['banker-cat','wise-owl','early-bird','trader-fox','lucky-dog','worker-bee','farmhand-bunny']) {
+    assert.equal(tap(start(), id).friend, id);
+    assert.ok(statSync('assets/characters/' + id + '.png').size > 0);
+  }
+});
+
+for (const drag of [false, true]) {
+  check((drag ? 'drag' : 'tap') + ' completes planting, pats, drops, both geese and individual fruit',
+    ({ start, tap, interact, settle }) => {
+      let s = tap({ ...start(), baskets: 2 }, 'play');
+      const act = (id, dest) => { s = interact(s, id, drag ? dest : undefined); };
+      const finish = step => {
+        s = settle(s, 2000, true);
+        assert.equal(s.step, step);
+      };
+      assert.equal(interact(s, s.fruit, 'basket'), s);
+      act(s.fruit, 'hole');
+      assert.equal(s.pats, 0);
+      act('pat');
+      assert.equal(s.pats, 1);
+      act('pat');
+      finish('water');
+      for (let i = 1; i <= 3; i++) {
+        act('water', 'tree');
+        assert.equal(s.drops, i);
+      }
+      finish('wait');
+      act('goose-b');
+      assert.equal(interact(s, 'goose-b'), s);
+      act('goose-a');
+      finish('harvest');
+      for (const id of ['right','left','top']) {
+        act(id, 'basket');
+        assert.equal(interact(s, id), s);
+      }
+      assert.equal(s.baskets, 3);
+      finish('plant');
+    });
+}
+
+check('celebration blocks actions and prompts until both animation and line finish',
+  ({ start, interact, settle, prompt }) => {
+    const s = interact({ ...start(), step: 'water', drops: 2 }, 'water');
+    assert.equal(prompt(s), null);
+    assert.equal(interact(s, 'sun'), s);
+    assert.equal(settle(s, 1999, true), s);
+    assert.equal(settle(s, 4000, false), s);
+    assert.equal(prompt(settle(s, 2000, true)), 12);
+  });
+
+const replay = api => api.tap({ ...api.start(), step: 'picnic', baskets: 5 }, 'again');
+check('guided first basket, delayed help thereafter, open on picnic replay', api => {
+  const s = api.tap(api.start(), 'play');
+  assert.equal(api.guided(s), true);
+  for (const baskets of [1,2,3,4]) assert.equal(api.guided({ ...s, baskets }), false);
+  assert.equal(api.guided(replay(api)), false);
+  assert.equal(replay(api).open, true);
+});
+
+check('open plots keep independent choices and weather arrives without a tap', api => {
+  const { interact, settle, selectPlot, arrive } = api;
+  let s = replay(api);
+  const finish = id => { s = settle(interact(s, id), 2000, true); };
+  finish('pear');
+  finish('pat');
+  finish('pat');
+  for (let i = 0; i < 3; i++) finish('water');
+  assert.equal(s.step, 'growing');
+  s = selectPlot(s, 1);
+  finish('olive');
+  s = selectPlot(arrive(s, 0, () => .5), 0);
+  assert.equal(s.fruit, 'pear');
+  assert.equal(s.step, 'wait');
+  finish('cloud');
+  assert.equal(s.step, 'harvest');
+  assert.equal(selectPlot(s, 1).fruit, 'olive');
+});
+
+check('open play requires five full baskets for the next picnic', api => {
+  let s = replay(api);
+  const finish = id => { s = api.settle(api.interact(s, id), 2000, true); };
+  for (let i = 0; i < 5; i++) {
+    finish(fruits[i]);
+    finish('pat');
+    finish('pat');
+    for (let j = 0; j < 3; j++) finish('water');
+    s = api.arrive(s, s.active, () => 0);
+    finish('sun');
+    finish('basket');
+    finish('basket');
+    assert.equal(s.baskets, i);
+    finish('basket');
+    assert.equal(s.baskets, i + 1);
+    assert.equal(s.step, i === 4 ? 'picnic' : 'plant');
+  }
+});
