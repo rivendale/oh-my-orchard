@@ -571,3 +571,13 @@ test('Trade risk counts the Scarecrow, as storm exposure does (#8)', () => {
   human.structures = ['scarecrow'];
   assert.equal(evaluateTradeOffer(g, human, ai, 'h1', 'a1').humanRiskDelta, 0, "the human's olive was shielded");
 });
+
+// #8 third read, point 3: co-winners share first place; the next player ranks after all of them.
+test('Co-winners all rank 1 in the standings (#8)', () => {
+  const g = createGame({ humanCharId: 'early-bird', playerCount: 4, seed: 7 });
+  g.winnerIds = [g.players[2].id, g.players[0].id];
+  g.players[2].bucks = 60; g.players[0].bucks = 55; g.players[1].bucks = 90; g.players[3].bucks = 10;
+  const s = getMatchStandings(g);
+  assert.deepEqual(s.filter((r) => r.isWinner).map((r) => r.rank), [1, 1]);
+  assert.deepEqual(s.filter((r) => !r.isWinner).map((r) => r.rank), [3, 4]);
+});

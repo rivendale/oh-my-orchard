@@ -665,7 +665,7 @@ function renderHud() {
     $('hud-forecast').textContent = 'Classic Mode (Blind Events)';
   } else if (forecast.length > 0) {
     // Clearly distinguish the resolving round vs upcoming rounds (OMO-06 / OMO-010)
-    const offset = state.phase === 'event' ? 1 : 0;
+    const offset = state.phase === 'action' ? 0 : 1; // between rounds and at game over the top card is next round's (#8 third read, point 2)
     const parts = forecast.map((e, idx) => {
       const rNum = state.round + offset + idx;
       const prefix = offset === 0 && idx === 0 ? `This rd (R${rNum})` : idx === 0 ? `Next (R${rNum})` : `R${rNum}`;
@@ -699,13 +699,21 @@ function renderTurnRiskStrip(preview = null) {
   strip.className = 'turn-risk-strip';
   strip.replaceChildren();
 
+  // between rounds and at game over: no pre-action prompts and no forecast (#8 third read, point 1)
+  if (state.phase !== 'action') {
+    strip.appendChild(el('span', '', state.phase === 'gameover'
+      ? `🏁 Game over · Ordinary harvest was +$${ordinary}/rd.`
+      : `🎲 Season Die rolled · Ordinary harvest: +$${ordinary}/rd · Read the round result, then Next Round.`));
+    return;
+  }
+
   if (state.mode === 'classic') {
     strip.appendChild(el('span', '', `🎲 Classic Mode · Ordinary harvest: +$${ordinary}/rd · Events hidden until die roll.`));
     strip.appendChild(el('span', 'turn-seq-note', tradeStatus));
     return;
   }
 
-  const resolvingEv = state.phase === 'action' ? getResolvingForecastEvent(state) : null;
+  const resolvingEv = getResolvingForecastEvent(state);
   if (!resolvingEv) {
     strip.appendChild(el('span', '', `📜 Ordinary harvest: +$${ordinary}/rd · Next event reshuffling.`));
     strip.appendChild(el('span', 'turn-seq-note', tradeStatus));

@@ -1022,7 +1022,8 @@ export function getMatchStandings(state) {
     );
   });
 
-  return rows.map((r, idx) => ({ ...r, rank: idx + 1 }));
+  // co-winners share first place; everyone after them ranks by position (#8 third read, point 3)
+  return rows.map((r, idx) => ({ ...r, rank: r.isWinner ? 1 : idx + 1 }));
 }
 
 /**
