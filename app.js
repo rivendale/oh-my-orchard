@@ -643,6 +643,7 @@ function renderHud() {
   stage.classList.remove('season-spring', 'season-summer', 'season-autumn', 'season-winter');
   stage.classList.add(`season-${season.id}`);
   stage.dataset.season = season.name.toLowerCase();
+  audio.setSeason(season.id);
 
   const seasonPill = $('hud-season');
   if (state.mode === 'classic') {
@@ -1728,6 +1729,11 @@ function wireEvents() {
   $('btn-ambience').addEventListener('click', () => {
     const on = audio.toggleAmbience();
     $('btn-ambience').textContent = on ? '🌿 Meadow: ON' : '🌿 Meadow: OFF';
+  });
+
+  $('btn-music').addEventListener('click', () => {
+    const on = audio.toggleMusic();
+    $('btn-music').textContent = on ? '🎵 Music: ON' : '🎵 Music: OFF';
   });
 
   $('btn-reel').addEventListener('click', (e) => {
