@@ -1,9 +1,34 @@
-# Asset & Code Provenance — Oh! My Orchard!
+# Asset & Code Provenance — Oh! My Orchard! 2.0
 
-- **Game Design & Original Rules:** Original tabletop concept (`OMO! Manual.pdf`) by the owner (`icf.games` / ICF Games), adapted into a living 2.5D browser strategy game with Classic Manual mode toggle, 4 Calendar Seasons, 3 Cozy Orchard Structures, Valley Banter & Emoji Reactions, and Endless Valley mode.
-- **Visual Artwork (`assets/`):**
-  - Sunlit meadow backdrop, 6 animal farmer portraits, 6 fruit trees, 3 orchard structures, and 8 storybook event paintings generated natively with **Nano Banana 3** (`image-generator`, 2026-12-10), cleanly extracted to transparent RGBA PNGs via Python/Pillow connected-component masking.
-  - 8 looping `640×360` H.264 `.mp4` event cinematics composited locally from the 8 Nano Banana 3 event paintings + procedural weather overlays via `ffmpeg` (`libx264`, `yuv420p`, `+faststart`).
+- **Game Design & Original Rules:** Original tabletop concept (`OMO! Manual.pdf`) by the owner (`icf.games` / ICF Games), adapted into a living 3D + 2.5D browser strategy game with Classic Manual mode, 4 Calendar Seasons, 3 Cozy Orchard Structures, Valley Banter & Emoji Reactions, and Endless Valley with Roadside Farm Stand.
+- **2D Storybook Artwork (`assets/characters/`, `assets/trees/`, `assets/structures/`, `assets/events/`, `assets/videos/`):**
+  - Sunlit meadow backdrop, 6 animal farmer portraits, 6 fruit trees, 3 orchard structures, and 8 storybook event paintings generated natively with **Nano Banana 3** (`2026-12-10`), cleanly extracted to transparent RGBA PNGs.
+  - 8 looping `640×360` H.264 `.mp4` event cinematics composited locally via `ffmpeg` (`libx264`, `yuv420p`, `+faststart`).
   - Vector apple `favicon.svg` authored inline with zero external references.
-- **Audio (`audio.js`):** 100% procedural Web Audio API synthesis (filtered white/pink/brown noise + oscillators + `DynamicsCompressorNode`), zero third-party audio samples.
-- **Dependencies:** Zero runtime or build npm dependencies (`package.json` uses Node.js >=22 built-ins only). Zero external CDNs, trackers, analytics, or fonts.
+- **Meshy 3D Models (`assets/models/`, 17 GLBs optimized with `glTF-Transform 4.5.1` to `<= 1024px` WebP textures, baked Y=0 base pivot, matte PBR grading):**
+  - Reference sheets generated with **Nano Banana 3** (`2026-12-12`, zero text, shadowless pure-white tabletop miniature studio views).
+  - **Characters (`meshy-t2.5` + `meshy-n1`, 6,000 target tris):**
+    - `characters/banker-cat.glb` — Meshy task `01a268bc-6e0e-72ad-8b6f-fe4b8e7a0153`
+    - `characters/wise-owl.glb` — Meshy task `01a268bf-66a7-7327-9bec-278ec2a896d2`
+    - `characters/early-bird.glb` — Meshy task `01a268bf-6d16-7394-9c57-ea0a33c1abae`
+    - `characters/trader-fox.glb` — Meshy task `01a268bf-6ff9-73c0-937d-d144cb9bda9a`
+    - `characters/lucky-dog.glb` — Meshy task `01a268bf-72a7-770c-8716-68e6fee77a20`
+    - `characters/worker-bee.glb` — Meshy task `01a268bf-76bb-7442-9258-35b2d433923d`
+  - **Orchard Structures (`meshy-t2` + `meshy-n1`):**
+    - `structures/cider-press.glb` — Meshy task `01a268bc-7544-772e-9ab7-7c9c54e82454`
+    - `structures/weather-vane.glb` — Meshy task `01a268bf-9029-7630-bd68-7691a35361ed`
+    - `structures/scarecrow.glb` — Meshy task `01a268bf-92c8-7357-8846-e0b3ec4b4e28`
+    - `structures/farm-stand.glb` — Meshy task `01a268bf-9772-730e-bd9e-79d5d62a4a1c`
+    - `structures/orchard-barn.glb` — Meshy task `01a268bf-9a71-756e-854a-35b413d1cad9`
+  - **Volumetric Fruit Trees (`meshy-t2` + `meshy-n1`, v3 pronounced-fruit pass; reference pictures made with Meshy's `nano-banana-pro` image model, 2026-12-12):**
+    - `trees/apple.glb` — Meshy task `01a268d2-6507-75ad-a73b-672e4485bbef`
+    - `trees/cherry.glb` — Meshy task `01a268d2-68c2-702a-948a-01ac74e97445`
+    - `trees/plum.glb` — Meshy task `01a268d2-6d1f-7523-b8c2-b1ae7d1f786c`
+    - `trees/pear.glb` — Meshy task `01a268d2-705d-7016-80eb-91aa1dc4f1c2`
+    - `trees/orange.glb` — Meshy task `01a268d2-73a6-75e3-9ef0-a13ceeeb2e40`
+    - `trees/olive.glb` — Meshy task `01a268d6-6297-772a-be52-e5fb4df5095f` (fourth try; three earlier olive models lost their fruit and were not shipped)
+- **Audio (`audio.js`, `audio-elevenlabs-bank.js`, `assets/audio/`):**
+  - **ElevenLabs Creator Plan (`2026-12-12`):** 31 mastered tactile SFX & weather event stingers (`-17` to `-21 LUFS`), 4 seamless acoustic seasonal loops (`-22 LUFS`), and licensed character voice lines (Banker Cat: licensed voice *Daniel*, zero cloning; remaining 5 characters pending owner listen picks). Mastered to OGG Opus `96 kbps` with true peak `<= -1.5 dBTP`.
+  - **Procedural Web Audio Fallback (`audio.js`):** 4-season procedural score & foley through master glue compression + `-1.5 dB` ceiling limiter.
+- **Third-Party Library (`vendor/three/`):**
+  - **Three.js** (`three.module.js`, `three.core.js`, `GLTFLoader.js`, `BufferGeometryUtils.js`, `SkeletonUtils.js`) — **MIT License** (Copyright © 2010–2026 Three.js Authors), r187 (`three@0.187.0`, published 2026-10-30), full license text in `vendor/three/LICENSE`, vendored locally with zero external CDN requests and strict `default-src 'self'` CSP.

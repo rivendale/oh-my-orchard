@@ -50,9 +50,13 @@ import {
 } from './trophies.js';
 import { OrchardAudio } from './audio.js';
 import { WeatherVfx } from './vfx.js';
+import { Orchard3DDiorama, Character3DTurntable } from './orchard-3d-stage.js';
 
 const audio = new OrchardAudio();
 const vfx = new WeatherVfx(document.getElementById('weather-canvas'));
+const diorama = new Orchard3DDiorama(document.getElementById('orchard-3d-canvas'));
+const turntable = new Character3DTurntable(document.getElementById('char-3d-canvas'));
+let view3dEnabled = false;
 
 const MODAL_IDS = [
   'start-modal',
@@ -199,6 +203,10 @@ function openModal(modalId, opener = null) {
   modalStack.push({ id: modalId, opener: trigger });
   backdrop.classList.remove('hidden');
   syncBackgroundInert();
+  if (modalId === 'start-modal') {
+    turntable.setVisible(true);
+    turntable.showCharacter(selectedCharId);
+  }
 
   const card = backdrop.querySelector('.modal-card') || backdrop;
   const focusables = getFocusableElements(card);
@@ -215,6 +223,9 @@ function closeModal(modalId, { restoreFocus = true } = {}) {
   modalStack = modalStack.filter((m) => m.id !== modalId);
   backdrop.classList.add('hidden');
   syncBackgroundInert();
+  if (modalId === 'start-modal') {
+    turntable.setVisible(false);
+  }
 
   const nextTop = getTopOpenModalId();
   if (nextTop) {
@@ -538,11 +549,21 @@ function renderCharacterPicker() {
     btn.addEventListener('click', () => {
       selectedCharId = ch.id;
       audio.playClick();
+      audio.playVoice(ch.id, { force: true });
       renderCharacterPicker();
     });
     grid.appendChild(btn);
   }
   refreshResumeButton();
+  const sel = CHAR_BY_ID[selectedCharId];
+  if (sel) {
+    const fav = FRUIT_BY_ID[sel.favoriteFruit];
+    const dud = FRUIT_BY_ID[sel.dudFruit];
+    $('spotlight-name').textContent = sel.name;
+    $('spotlight-desc').textContent = sel.tagline;
+    $('spotlight-wheel').textContent = `★ ${fav.name} ($2/rd) · ✕ ${dud.name} ($0 dud)`;
+    turntable.showCharacter(sel.id);
+  }
 }
 
 function startNewGame() {
@@ -644,6 +665,7 @@ function renderHud() {
   stage.classList.add(`season-${season.id}`);
   stage.dataset.season = season.name.toLowerCase();
   audio.setSeason(season.id);
+  diorama.setSeason(season.id);
 
   const seasonPill = $('hud-season');
   if (state.mode === 'classic') {
@@ -868,6 +890,7 @@ function renderFarmStand() {
       return;
     }
     audio.playTrade();
+    diorama.triggerCelebrate(1.4);
     showFloat(`🧺 Stand Order: +$${res.rewardBucks}!`);
     if (res.upgraded) {
       audio.playWin();
@@ -1077,6 +1100,21 @@ function renderAll() {
   renderOrchardPlots();
   renderActionDock();
   renderRivalsAndLog();
+  if (state && diorama.ready) {
+    const human = state.players[0];
+    const resolvingEv = state.mode === 'living' && state.phase === 'action' ? getResolvingForecastEvent(state) : null;
+    const threatenedFruit = resolvingEv && resolvingEv.kind === 'disaster' ? resolvingEv.fruit : null;
+    const expanded = state.pace === 'grand' || state.pace === 'endless' || human.groves.length > 12;
+    diorama.syncState({
+      charId: human.charId,
+      groves: human.groves,
+      structures: human.structures || [],
+      endless: Boolean(state.targets.endless),
+      threatenedFruit,
+      expanded,
+      lastPlantedId,
+    });
+  }
 }
 
 /* ============================================================================
@@ -1546,6 +1584,11 @@ function presentEventOutcome(outcome) {
   }
 
   const humanSign = humanRes.totalDelta >= 0 ? `+$${humanRes.totalDelta} Harvest!` : `-$${Math.abs(humanRes.totalDelta)} Storm Hit!`;
+  if (humanRes.totalDelta < 0) diorama.triggerStormShake(1.0);
+  else if (humanRes.totalDelta >= 6) {
+    diorama.triggerCelebrate(1.3);
+    audio.playVoice(state.players[0].charId);
+  }
   showFloat(humanSign, { negative: humanRes.totalDelta < 0 });
 
   $('btn-next-round').disabled = Boolean(winnerId);
@@ -1736,6 +1779,28 @@ function wireEvents() {
     $('btn-music').textContent = on ? '🎵 Music: ON' : '🎵 Music: OFF';
   });
 
+  $('btn-view3d').addEventListener('click', () => {
+    if (!diorama.ready) return;
+    audio.playClick();
+    view3dEnabled = !view3dEnabled;
+    diorama.setEnabled(view3dEnabled);
+    $('orchard-stage').classList.toggle('mode-3d', view3dEnabled);
+    $('btn-view3d').textContent = view3dEnabled ? '🧊 3D: ON' : '🖼️ 2.5D: ON';
+    $('btn-cam3d').classList.toggle('hidden', !view3dEnabled);
+  });
+
+  $('btn-cam3d').addEventListener('click', () => {
+    if (!diorama.ready) return;
+    audio.playClick();
+    const preset = diorama.toggleCameraPreset();
+    $('btn-cam3d').textContent = preset === 'closeup' ? '🎥 Close-Up' : '🎥 Meadow View';
+  });
+
+  window.addEventListener('resize', () => {
+    diorama.resize();
+    turntable.resize();
+  });
+
   $('btn-reel').addEventListener('click', (e) => {
     if (isRolling) return;
     openWeatherReel(e.currentTarget);
@@ -1792,6 +1857,7 @@ function wireEvents() {
       return;
     }
     audio.playTrade();
+    diorama.triggerCelebrate(1.2);
     closeModal('trade-modal');
     showFloat(`🤝 Swapped ${res.giveName} for ${res.wantName}!`);
     const tradeLine = generateTradeBanter(ai, giveGrove.fruitId, wantGrove.fruitId);
@@ -1858,6 +1924,17 @@ function wireEvents() {
       $('btn-next-round').click();
     }
   });
+}
+
+view3dEnabled = diorama.init();
+if (view3dEnabled) {
+  $('orchard-stage').classList.add('mode-3d');
+  $('btn-cam3d').classList.remove('hidden');
+} else {
+  $('btn-view3d').classList.add('hidden');
+}
+if (!turntable.init()) {
+  $('char-spotlight').classList.add('hidden');
 }
 
 updateTrophyBadge();

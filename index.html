@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Oh! My Orchard! — Living 2.5D Cozy Orchard Strategy</title>
+  <title>Oh! My Orchard! 2.0 — Living 3D Cozy Orchard Strategy</title>
   <meta name="description" content="Grow the valley's Top Orchard! Plant fruit groves, read the Weather Almanac, insure against storms, roll the 3D wooden Season Die, and trade with rival animal farmers.">
   <meta property="og:title" content="Oh! My Orchard! — Cozy Orchard Strategy">
   <meta property="og:description" content="Plant fruit groves, weather 8 animated valley storms, build cozy orchard structures, and trade with rival farmers.">
@@ -35,6 +35,7 @@
       <div class="topbar-controls">
         <button id="btn-trophies" class="btn ghost" type="button" title="View your unlocked Valley Trophy Ribbons">🏆 0/8</button>
         <button id="btn-reel" class="btn ghost" type="button" title="Preview all 8 event videos & storm audio">🎬 Events</button>
+        <button id="btn-view3d" class="btn ghost" type="button" title="Toggle 3D Meshy Orchard Diorama">🧊 3D: ON</button>
         <button id="btn-ambience" class="btn ghost" type="button" title="Toggle cozy orchard ambience">🌿 Meadow: ON</button>
         <button id="btn-music" class="btn ghost" type="button" title="Toggle 4-season pastoral music score">🎵 Music: ON</button>
         <button id="btn-mute" class="btn ghost" type="button" title="Toggle all sound (M)">🔊 Sound: ON</button>
@@ -45,6 +46,8 @@
     <main class="main-grid">
       <section class="orchard-column">
         <div class="orchard-stage" id="orchard-stage">
+          <canvas id="orchard-3d-canvas" class="orchard-3d-canvas" aria-hidden="true"></canvas>
+          <button id="btn-cam3d" class="btn cam3d-btn hidden" type="button" title="Switch 3D orchard camera angle">🎥 Meadow View</button>
           <div class="weather-fx" id="weather-fx"></div>
           <canvas id="weather-canvas" class="weather-canvas" aria-hidden="true"></canvas>
 
@@ -151,7 +154,18 @@
         <strong>$1</strong> on neutral fruits, and <strong>$0</strong> on their dud fruit. Read the Weather Forecast,
         insure against storms, roll the 3D wooden Season Die, and trade dud groves with rival farmers!
       </p>
-      <div class="char-grid" id="char-grid"></div>
+      <div class="start-picker-layout">
+        <div class="char-spotlight" id="char-spotlight">
+          <canvas id="char-3d-canvas" class="char-3d-canvas" width="210" height="210" aria-label="Interactive 3D farmer figurine preview"></canvas>
+          <div class="char-spotlight-info">
+            <span class="spotlight-badge">✨ Meshy 3D · Drag to Spin</span>
+            <strong id="spotlight-name">Early Bird</strong>
+            <p id="spotlight-desc">Fast grower who plants Apple groves every sunrise.</p>
+            <div id="spotlight-wheel" class="wheel-pill">★ Apple ($2) · ✕ Orange ($0)</div>
+          </div>
+        </div>
+        <div class="char-grid" id="char-grid"></div>
+      </div>
       <div class="setup-bar">
         <div class="setup-controls">
           <label>Mode:

@@ -1765,3 +1765,185 @@ html, body {
     animation: none !important;
   }
 }
+
+/* ============================================================================
+ * OMO 2.0 — LIVING 3D ORCHARD DIORAMA & MESHY CHARACTER TURNTABLE
+ * ========================================================================== */
+.orchard-3d-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+
+.orchard-stage.mode-3d .orchard-3d-canvas {
+  opacity: 1;
+}
+
+.orchard-stage.mode-3d .tree-sprite,
+.orchard-stage.mode-3d .plot-soil {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.orchard-stage.mode-3d .tree-tag {
+  background: rgba(54, 34, 18, 0.9);
+  color: #fff8e6;
+  border: 1px solid rgba(235, 186, 84, 0.72);
+  box-shadow: 0 3px 10px rgba(20, 12, 6, 0.36);
+}
+
+.orchard-stage.mode-3d .tree-tag.fav {
+  background: rgba(29, 98, 45, 0.94);
+  color: #fffdf5;
+  border-color: #f4d06f;
+}
+
+.orchard-stage.mode-3d .tree-tag.dud {
+  background: rgba(146, 38, 30, 0.92);
+  color: #fff5f2;
+  border-color: rgba(255, 196, 188, 0.75);
+}
+
+.orchard-stage.mode-3d .yard-prop img {
+  width: 34px;
+  height: 34px;
+}
+
+.orchard-stage.mode-3d .yard-prop {
+  padding: 3px 6px;
+}
+
+.cam3d-btn {
+  position: absolute;
+  left: 14px;
+  bottom: 12px;
+  z-index: 12;
+  padding: 6px 11px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  background: rgba(58, 36, 18, 0.84);
+  color: #fff6df;
+  border: 1.5px solid rgba(235, 186, 84, 0.78);
+  border-radius: 10px;
+  box-shadow: 0 4px 12px rgba(20, 12, 6, 0.35);
+}
+
+.cam3d-btn:hover {
+  background: rgba(78, 48, 22, 0.95);
+}
+
+/* Character Select 2-column 3D Turntable + 3x2 Farmer Grid */
+#start-modal .modal-card {
+  max-width: 960px;
+}
+
+.start-picker-layout {
+  display: grid;
+  grid-template-columns: 236px 1fr;
+  gap: 14px;
+  align-items: stretch;
+  margin-bottom: 12px;
+}
+
+.start-picker-layout .char-grid {
+  margin-bottom: 0;
+}
+
+.start-picker-layout .char-option {
+  padding: 8px 8px;
+}
+
+.start-picker-layout .char-option img {
+  width: 62px;
+  height: 62px;
+}
+
+.char-spotlight {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  padding: 12px 10px;
+  border-radius: 16px;
+  border: 2px solid #d7be8f;
+  background: radial-gradient(circle at 50% 28%, #fffdf6 0%, #f3e6ca 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 4px 14px rgba(64, 40, 18, 0.1);
+}
+
+.char-3d-canvas {
+  width: 196px;
+  height: 196px;
+  flex-shrink: 0;
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 42%, #fffaf0 0%, #eadbb8 100%);
+  border: 2px solid #cfa96d;
+  cursor: grab;
+  touch-action: none;
+}
+
+.char-3d-canvas:active {
+  cursor: grabbing;
+}
+
+.char-spotlight-info {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.spotlight-badge {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  background: #5e3818;
+  color: #ffe39a;
+}
+
+.char-spotlight-info strong {
+  font-size: 1.05rem;
+  color: var(--wood-dark);
+}
+
+.char-spotlight-info p {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+  line-height: 1.28;
+}
+
+@media (max-width: 860px) {
+  .start-picker-layout {
+    grid-template-columns: 1fr;
+  }
+  .char-spotlight {
+    flex-direction: row;
+    text-align: left;
+    gap: 10px;
+    padding: 8px 10px;
+  }
+  .char-spotlight-info {
+    align-items: flex-start;
+  }
+  .char-3d-canvas {
+    width: 108px;
+    height: 108px;
+  }
+  .cam3d-btn {
+    left: 8px;
+    bottom: 8px;
+    padding: 5px 8px;
+    font-size: 0.7rem;
+  }
+}
