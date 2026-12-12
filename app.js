@@ -943,13 +943,12 @@ function renderOrchardPlots() {
 
       const tagClass = baseY === 2 ? 'tree-tag fav' : baseY === 0 ? 'tree-tag dud' : 'tree-tag';
       const warn = isThreatened ? '⚠️ ' : '';
-      const label =
-        baseY === 2
-          ? `${warn}#${fruit.num} ${fruit.name} ★$${effectiveY}`
-          : baseY === 0
-            ? `${warn}#${fruit.num} ${fruit.name} $0`
-            : `${warn}#${fruit.num} ${fruit.name} $1`;
-      plot.appendChild(el('span', tagClass, label));
+      const price = baseY === 2 ? `★$${effectiveY}` : baseY === 0 ? '$0' : '$1';
+      // The fruit name is its own span so a narrow 3D stage can drop it (the bold fruit already says which tree).
+      const tag = el('span', tagClass);
+      tag.append(`${warn}#${fruit.num} `, el('span', 'tag-name', `${fruit.name} `), price);
+      tag.dataset.slot = String(slot);
+      plot.appendChild(tag);
     }
     plot.appendChild(el('div', 'plot-soil'));
     layer.appendChild(plot);
@@ -1927,6 +1926,7 @@ function wireEvents() {
 }
 
 view3dEnabled = diorama.init();
+diorama.attachTagLayer($('plots-layer'));
 if (view3dEnabled) {
   $('orchard-stage').classList.add('mode-3d');
   $('btn-cam3d').classList.remove('hidden');
