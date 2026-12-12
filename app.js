@@ -645,8 +645,13 @@ function renderHud() {
   stage.dataset.season = season.name.toLowerCase();
 
   const seasonPill = $('hud-season');
-  seasonPill.textContent = `${season.icon} ${season.name} · Y${season.year}`;
-  seasonPill.title = `${season.name} (Year ${season.year}): ${season.bonus}`;
+  if (state.mode === 'classic') {
+    seasonPill.textContent = `📜 Classic · Y${season.year}`;
+    seasonPill.title = 'Classic Manual Mode: Calendar season bonuses do not apply.';
+  } else {
+    seasonPill.textContent = `${season.icon} ${season.name} · Y${season.year}`;
+    seasonPill.title = `${season.name} (Year ${season.year}): ${season.bonus}`;
+  }
 
   $('hud-round').textContent = `Round ${state.round}`;
   $('hud-income').textContent = `+$${ordinary}/rd`;

@@ -522,6 +522,163 @@ test('Wave 3 (OMO-15): Endless Roadside Farm Stand fulfills orders, upgrades sta
   assert.ok(restored.farmStand.currentOrder.items.length >= 1);
 });
 
+test('Issues #4 & #9: wheel cross-check, trade risk/Cider AI rules, structure tiebreak, Classic blindness, stand flags, premiums & legacy save', () => {
+  // 1. Cross-check FRUITS[].favorite/dud against CHARACTERS[].favoriteFruit/dudFruit (#4)
+  for (const ch of CHARACTERS) {
+    const fav = FRUITS.find((f) => f.id === ch.favoriteFruit);
+    const dud = FRUITS.find((f) => f.id === ch.dudFruit);
+    assert.equal(fav?.favorite, ch.id, `${ch.id} favorite mismatch`);
+    assert.equal(dud?.dud, ch.id, `${ch.id} dud mismatch`);
+  }
+
+  // 2. Trade risk rules for non-Fox AIs AND Trader Fox, plus AI Cider Press effective yield (#9)
+  const g = createGame({ humanCharId: 'banker-cat', playerCount: 3, mode: 'living', seed: 901 });
+  const human = g.players[0];
+  const fox = g.players[1];
+  const owl = g.players[2];
+  fox.charId = 'trader-fox'; fox.name = 'Trader Fox';
+  owl.charId = 'wise-owl'; owl.name = 'Wise Owl';
+
+  // Non-Fox AI (Wise Owl) rejects equal swap with no storm reduction, and rejects equal swap that ADDS storm risk
+  human.groves = [{ id: 'h-ap', fruitId: 'apple', slot: 0 }, { id: 'h-pl', fruitId: 'plum', slot: 1 }];
+  owl.groves = [{ id: 'o-ch', fruitId: 'cherry', slot: 0 }];
+  g.eventDeck.push({ id: 'fire', kind: 'disaster', num: 1, fruit: 'apple', name: 'Orchard Fire', icon: '🔥' });
+  const owlNoGain = evaluateTradeOffer(g, human, owl, 'h-pl', 'o-ch'); // neutral->neutral, 0 risk change
+  assert.equal(owlNoGain.ok, false);
+  const owlAddsRisk = evaluateTradeOffer(g, human, owl, 'h-ap', 'o-ch'); // apple is threatened!
+  assert.equal(owlAddsRisk.ok, false);
+  assert.equal(owlAddsRisk.aiRiskDelta, 1);
+  assert.ok(owlAddsRisk.reason.includes('Orchard Fire'));
+
+  // Trader Fox accepts equal non-dud swap when aiRiskDelta <= 0, but REJECTS when aiRiskDelta > 0!
+  fox.groves = [{ id: 'f-ol', fruitId: 'olive', slot: 0 }];
+  human.groves = [{ id: 'h-or', fruitId: 'orange', slot: 0 }, { id: 'h-pe', fruitId: 'pear', slot: 1 }];
+  g.eventDeck.push({ id: 'flood', kind: 'disaster', num: 2, fruit: 'orange', name: 'Valley Flood', icon: '🌊' });
+  const foxAcceptsSafe = evaluateTradeOffer(g, human, fox, 'h-pe', 'f-ol'); // pear ($1) for olive ($1), safe
+  assert.equal(foxAcceptsSafe.ok, true);
+  const foxRejectsRisk = evaluateTradeOffer(g, human, fox, 'h-or', 'f-ol'); // orange ($1) threatened by Flood!
+  assert.equal(foxRejectsRisk.ok, false);
+  assert.equal(foxRejectsRisk.aiRiskDelta, 1);
+
+  // AI side of trade uses effective yield with Cider Press ($3 favorite vs $2 without)
+  owl.structures = ['cider-press'];
+  owl.groves = [{ id: 'o-ol', fruitId: 'olive', slot: 0 }];
+  human.groves = [{ id: 'h-ol2', fruitId: 'olive', slot: 0 }, { id: 'h-ch', fruitId: 'cherry', slot: 1 }];
+  const owlWithPress = evaluateTradeOffer(g, human, owl, 'h-ch', 'o-ol');
+  assert.equal(owlWithPress.aiLoss, 3);
+  assert.equal(owlWithPress.aiDelta, -2);
+  assert.equal(owlWithPress.ok, false);
+
+  // 3. Co-winner structures tiebreak (#9)
+  const gTie = createGame({ humanCharId: 'banker-cat', playerCount: 2, pace: 'sprint', seed: 902 });
+  gTie.round = 8;
+  gTie.players[0].groves = Array.from({ length: 6 }, (_, i) => ({ id: `s0-${i}`, fruitId: 'olive', slot: i }));
+  gTie.players[0].bucks = 60;
+  gTie.players[0].structures = [];
+  gTie.players[1].charId = 'wise-owl'; gTie.players[1].name = 'Wise Owl';
+  gTie.players[1].groves = Array.from({ length: 6 }, (_, i) => ({ id: `s1-${i}`, fruitId: 'pear', slot: i }));
+  gTie.players[1].bucks = 60;
+  gTie.players[1].structures = ['weather-vane'];
+  gTie.players[0].actedThisRound = true;
+  gTie.players[1].actedThisRound = true;
+  gTie.eventDeck.push({ id: 'sunny', kind: 'boom', num: 0, fruit: null, name: 'Sunny Day!', icon: '☀️' });
+  const structOut = resolveRound(gTie);
+  assert.equal(structOut.winnerId, gTie.players[1].id);
+  assert.equal(structOut.winnerIds.length, 1);
+  assert.ok(structOut.tiebreakNote.includes('structures'));
+
+  // 4. Classic-mode AI never peeks at the event deck (#9)
+  const makeClassicPair = (topEv) => {
+    const gc = createGame({ humanCharId: 'banker-cat', playerCount: 2, mode: 'classic', seed: 903 });
+    gc.round = 5;
+    const ai = gc.players[1];
+    ai.charId = 'wise-owl';
+    ai.bucks = 30;
+    ai.groves = [{ id: 'c1', fruitId: 'olive', slot: 0 }, { id: 'c2', fruitId: 'olive', slot: 1 }];
+    gc.eventDeck.push(topEv);
+    gc._rng = () => 0.1;
+    return chooseAiAction(gc, ai);
+  };
+  const actStorm = makeClassicPair({ id: 'frost', kind: 'disaster', num: 4, fruit: 'olive', name: 'Hard Frost' });
+  const actSunny = makeClassicPair({ id: 'sunny', kind: 'boom', num: 0, fruit: null, name: 'Sunny Day!' });
+  assert.deepEqual(actStorm, actSunny);
+
+  // 5. Stand-tier upgrade flag & canFulfill deliveredThisRound check (#9)
+  const ge = createGame({ humanCharId: 'early-bird', playerCount: 2, pace: 'endless', seed: 904 });
+  const he = ge.players[0];
+  const stockOrder = () => {
+    for (const it of ge.farmStand.currentOrder.items) {
+      const have = he.groves.filter((gr) => gr.fruitId === it.fruitId).length;
+      for (let k = have; k < it.count; k++) he.groves.push({ id: `st-${he.groves.length}`, fruitId: it.fruitId, slot: he.groves.length });
+    }
+  };
+  stockOrder();
+  assert.equal(canFulfillStandOrder(ge, he), true);
+  const firstDel = fulfillStandOrder(ge);
+  assert.equal(firstDel.ok, true);
+  assert.equal(firstDel.upgraded, null);
+  stockOrder(); // Even stocked for order #2, deliveredThisRound blocks a 2nd delivery this round!
+  assert.equal(canFulfillStandOrder(ge, he), false);
+  resolveRound(ge);
+  advanceToNextRound(ge);
+  stockOrder();
+  assert.equal(canFulfillStandOrder(ge, he), true);
+  const secondDel = fulfillStandOrder(ge);
+  assert.equal(secondDel.ok, true);
+  assert.equal(secondDel.upgraded?.tier, 2);
+
+  // 6. Human-only insurancePremiums counter (#9)
+  const gp = createGame({ humanCharId: 'early-bird', playerCount: 2, mode: 'living', seed: 905 });
+  gp.round = 2;
+  gp.players[0].bucks = 20;
+  gp.players[1].bucks = 20;
+  applyPlayerAction(gp, gp.players[1], { type: 'buy_insurance' });
+  assert.equal(gp.stats.insurancePremiums, 0);
+  applyPlayerAction(gp, gp.players[0], { type: 'buy_insurance' });
+  assert.equal(gp.stats.insurancePremiums, 5);
+
+  // 7. Pre-#8 main-shaped legacy save fixture loads & plays cleanly (#9)
+  const legacyMainSave = {
+    seed: 123456,
+    mode: 'living',
+    pace: 'sprint',
+    targets: { groves: 6, bucks: 50, endless: false },
+    round: 4,
+    phase: 'action',
+    players: [
+      {
+        id: 'human', isHuman: true, charId: 'banker-cat', name: 'Banker Cat',
+        bucks: 22, groves: [{ id: 'g1', fruitId: 'orange', slot: 0, plantedRound: 1 }],
+        structures: [], insured: false, extraWork: false, tradedThisRound: false, actedThisRound: false,
+        lastAction: 'Planted Orange grove (-$5)', lastEventDelta: 2, lastRoll: 3,
+      },
+      {
+        id: 'ai-wise-owl', isHuman: false, charId: 'wise-owl', name: 'Wise Owl',
+        bucks: 19, groves: [{ id: 'g2', fruitId: 'olive', slot: 0, plantedRound: 1 }],
+        structures: [], insured: false, extraWork: false, tradedThisRound: false, actedThisRound: false,
+        lastAction: 'Planted Olive grove (-$5)', lastEventDelta: 2, lastRoll: 5,
+      },
+    ],
+    orchardDeck: [{ id: 'd1', fruitId: 'apple' }, { id: 'd2', fruitId: 'cherry' }, { id: 'd3', fruitId: 'plum' }],
+    orchardDiscard: [],
+    nursery: [{ id: 'n1', fruitId: 'orange' }, { id: 'n2', fruitId: 'apple' }, { id: 'n3', fruitId: 'pear' }],
+    eventDeck: [{ id: 'sunny', cardId: 'ev-1' }, { id: 'riches', cardId: 'ev-2' }],
+    eventDiscard: [],
+    nextCardSeq: 99,
+    log: [{ round: 3, text: 'Old save log entry' }],
+    stats: { stormsSurvived: 2, insurancePayouts: 0, tradesDone: 1 },
+  };
+  const loaded = deserializeState(legacyMainSave);
+  assert.ok(loaded);
+  assert.equal(loaded.players[0].roundStartBucks, 22);
+  assert.equal(loaded.stats.insurancePremiums, 0);
+  applyPlayerAction(loaded, loaded.players[0], { type: 'extra_work' });
+  const legOut = resolveRound(loaded);
+  assert.ok(Number.isFinite(legOut.results[0].bucksAfter));
+  advanceToNextRound(loaded);
+  assert.equal(loaded.round, 5);
+});
+
 // #8 vendor read, point 2: a Farm Stand delivery must show in the round's receipt. The receipt's start is taken when
 // the player acts, so a delivery after acting would add money the receipt never shows.
 const receiptSum = (line) => {

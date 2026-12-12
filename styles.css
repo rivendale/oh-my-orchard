@@ -123,6 +123,7 @@ html, body {
 .topbar-controls {
   display: flex;
   gap: 6px;
+  flex-wrap: wrap;
 }
 
 .btn {
@@ -1633,12 +1634,30 @@ html, body {
 @media (max-width: 960px), (max-height: 620px) {
   html, body {
     overflow-y: auto;
+    overflow-x: clip;
     height: auto;
   }
   .app-shell {
     height: auto;
     min-height: 100dvh;
     width: 100%;
+    max-width: 100vw;
+    overflow-x: clip;
+  }
+  .hud-pill {
+    max-width: 100%;
+  }
+  .event-banner {
+    position: fixed;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(560px, calc(100vw - 16px));
+    max-height: calc(100dvh - 20px);
+    z-index: 40;
+  }
+  .event-cinema {
+    aspect-ratio: 16 / 5.5;
   }
   .main-grid {
     grid-template-columns: 1fr;
@@ -1647,6 +1666,7 @@ html, body {
   }
   .orchard-stage {
     min-height: 320px;
+    filter: none !important;
   }
   .sidebar {
     border-left: 0;
@@ -1663,6 +1683,7 @@ html, body {
   /* Mobile accessibility: ensure all interactive buttons meet >=44px tap targets */
   .utility-actions .btn,
   .topbar-controls .btn,
+  .hud-pill-btn,
   .tab-btn,
   .emoji-btn,
   .sapling-card,
