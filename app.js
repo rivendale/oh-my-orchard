@@ -209,6 +209,7 @@ function openModal(modalId, opener = null) {
   backdrop.classList.remove('hidden');
   syncBackgroundInert();
   if (modalId === 'start-modal') {
+    if (turntable.ready) diorama.setEnabled(false);
     turntable.setVisible(true);
     turntable.showCharacter(selectedCharId);
   }
@@ -230,6 +231,7 @@ function closeModal(modalId, { restoreFocus = true } = {}) {
   syncBackgroundInert();
   if (modalId === 'start-modal') {
     turntable.setVisible(false);
+    if (turntable.ready) diorama.setEnabled(view3dEnabled);
   }
 
   const nextTop = getTopOpenModalId();
@@ -541,6 +543,7 @@ function animate3DDiceRoll({ targetFace, bannerText, onLanded, onComplete }) {
 
 function renderCharacterPicker() {
   const grid = $('char-grid');
+  const gridFocus = document.activeElement?.dataset?.pickerKey;
   grid.replaceChildren();
   for (const ch of CHARACTERS) {
     const fav = FRUIT_BY_ID[ch.favoriteFruit];
@@ -562,7 +565,9 @@ function renderCharacterPicker() {
       audio.playVoice(ch.id, { force: true });
       renderCharacterPicker();
     });
+    btn.dataset.pickerKey = ch.id;
     grid.appendChild(btn);
+    if (gridFocus === btn.dataset.pickerKey) btn.focus();
   }
   refreshResumeButton();
   const sel = CHAR_BY_ID[selectedCharId];
@@ -585,7 +590,6 @@ function startSprouts() {
 function startNewGame() {
   if ($('sel-mode').value === 'sprouts') return startSprouts();
   clearPendingTimers();
-  audio.unlock();
   audio.playPlant();
   const mode = $('sel-mode').value;
   const pace = $('sel-pace').value;
@@ -626,7 +630,6 @@ function resumeSavedGame() {
   const restored = deserializeState(snap);
   if (!restored) return;
   clearPendingTimers();
-  audio.unlock();
   audio.playPlant();
   state = restored;
 
@@ -1334,6 +1337,7 @@ function renderTradeLists() {
   }
 
   const giveEl = $('trade-give-list');
+  const giveElFocus = document.activeElement?.dataset?.pickerKey;
   giveEl.replaceChildren();
   for (const grp of giveGroups) {
     const f = FRUIT_BY_ID[grp.fruitId];
@@ -1356,7 +1360,9 @@ function renderTradeLists() {
       $('trade-feedback').textContent = '';
       renderTradeLists();
     });
+    chip.dataset.pickerKey = grp.fruitId;
     giveEl.appendChild(chip);
+    if (giveElFocus === chip.dataset.pickerKey) chip.focus();
   }
 
   const giveSample = selectedGiveFruitId ? giveGroups.find((g) => g.fruitId === selectedGiveFruitId) : null;
@@ -1388,6 +1394,7 @@ function renderTradeLists() {
   });
 
   const wantEl = $('trade-want-list');
+  const wantElFocus = document.activeElement?.dataset?.pickerKey;
   wantEl.replaceChildren();
   for (const item of wantItems) {
     const f = FRUIT_BY_ID[item.fruitId];
@@ -1420,7 +1427,9 @@ function renderTradeLists() {
       $('trade-feedback').textContent = '';
       renderTradeLists();
     });
+    chip.dataset.pickerKey = `${item.ai.id}:${item.fruitId}`;
     wantEl.appendChild(chip);
+    if (wantElFocus === chip.dataset.pickerKey) chip.focus();
   }
 
   // Update pinned Dual Payoff & Exposure Summary + Propose Swap button state

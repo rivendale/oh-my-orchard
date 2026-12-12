@@ -790,6 +790,7 @@ export class Orchard3DDiorama {
     if (this.rafId) window.cancelAnimationFrame(this.rafId);
     if (this.onPageHide) window.removeEventListener('pagehide', this.onPageHide);
     this.resizeObserver?.disconnect();
+    for (const slot of this.plotEntries.keys()) this._removePlot(slot);
     this.scene.background.dispose();
     this.meadowMat.map?.dispose();
     this.meadowMat.dispose();
@@ -922,6 +923,15 @@ export class Orchard3DDiorama {
     };
   }
 
+  _removePlot(slot) {
+    const entry = this.plotEntries.get(slot);
+    this.plotsGroup.remove(entry.group);
+    // The tree is a shared GLB clone. Only the ring belongs to this plot.
+    entry.hazardRing.geometry.dispose();
+    entry.hazardRing.material.dispose();
+    this.plotEntries.delete(slot);
+  }
+
   async syncState({ charId, groves, structures, endless, threatenedFruit, expanded, lastPlantedId }) {
     if (!this.ready) return;
     const seq = ++this.syncSeq;
@@ -963,8 +973,7 @@ export class Orchard3DDiorama {
     for (const [slot, entry] of [...this.plotEntries.entries()]) {
       const cur = nextSlotMap.get(slot);
       if (!cur || cur.fruitId !== entry.fruitId || cur.id !== entry.groveId) {
-        this.plotsGroup.remove(entry.group);
-        this.plotEntries.delete(slot);
+        this._removePlot(slot);
       }
     }
 

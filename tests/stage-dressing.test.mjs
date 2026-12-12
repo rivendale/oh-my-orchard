@@ -95,7 +95,9 @@ test('shared beds, contact shadows and instancing survive season and occupancy c
   d.setSeason('spring');
   assert.equal(d.batches.flower.visible, true);
   assert.ok(d.batches.grass.material.color.equals(tint));
-  const group = new THREE.Group(), hazardRing = new THREE.Group();
+  const group = new THREE.Group(), hazardRing = new THREE.Mesh(new THREE.RingGeometry(), new THREE.MeshBasicMaterial());
+  watch(hazardRing.geometry);
+  watch(hazardRing.material);
   d.plotEntries.set(0, {group, hazardRing, groveId: 1, fruitId: 'pear'});
   await d.syncState({groves: [{slot: 0, id: 1, fruitId: 'pear'}], threatenedFruit: 'pear'});
   assert.ok(hazardRing.visible && !first.stake.visible && first.contact.visible);

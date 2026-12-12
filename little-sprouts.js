@@ -333,7 +333,10 @@ function plotCenter(state, index = state.active) {
 }
 
 function treeSize(host, state) {
-  return Math.min(host.clientHeight * .34, host.clientWidth * (state.open ? .39 : .66));
+  const { clientWidth: width, clientHeight: height } = host;
+  // Perspective magnifies the near side of each canopy more on shorter screens.
+  const limit = state.open ? Math.min(width * .32, width * .14 + height * .08) : width * .66;
+  return Math.min(height * .34, limit);
 }
 
 export function meadow(stage, host) {
