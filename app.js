@@ -1074,8 +1074,14 @@ function renderActionDock() {
   $('btn-mystery').disabled = !canAct || human.bucks < costs.mystery;
   $('btn-build').textContent = `🏡 Build (${ownedStructs.length}/3)`;
   $('btn-build').disabled = !canAct || !canBuildAny;
-  $('btn-insure').textContent = `🛡️ Buy Insurance ($5 · pays +$${getStormUnit(state)}/hit)`;
-  $('btn-insure').disabled = !canAct || isRound1 || human.bucks < 5;
+  const insurance = $('btn-insure');
+  const payout = `+$${getStormUnit(state)}/lost grove`;
+  insurance.disabled = !canAct || isRound1 || human.bucks < 5;
+  if (human.insured) insurance.textContent = `🛡️ Insured · ${payout}`;
+  else if (!canAct) insurance.textContent = '🛡️ Insurance · Action used';
+  else if (isRound1) insurance.textContent = '🛡️ Insurance · Plant first';
+  else if (human.bucks < 5) insurance.textContent = '🛡️ Insurance · Need $5';
+  else insurance.textContent = `🛡️ Insure ($5 · ${payout})`;
   $('btn-work').disabled = !canAct || isRound1;
   $('btn-trade').textContent = human.tradedThisRound ? '🤝 Traded ✓' : '🤝 Trade Stall (Free)';
   $('btn-trade').disabled = !canAct || isRound1 || human.tradedThisRound || human.groves.length === 0 || !rivalsHaveGroves;
@@ -1709,12 +1715,10 @@ function showGameOver() {
 
   const prem = state.stats.insurancePremiums || 0;
   const claims = state.stats.insurancePayouts || 0;
-  const winnerPart = winner.isHuman
-    ? `You finished #1 in ${state.round} rounds with ${winner.groves.length} groves & $${winner.bucks}.`
-    : `${winner.name} won in ${state.round} rounds with ${winner.groves.length} groves & $${winner.bucks}. You finished #${humanRow.rank} (${human.groves.length}/${state.targets.groves} groves, $${human.bucks}/$${state.targets.bucks}).`;
-
   $('gameover-summary').textContent =
-    `${winnerPart} Your stats — Storms dodged: ${state.stats.stormsSurvived} · Trades: ${state.stats.tradesDone} · Insurance: $${prem} premiums / $${claims} claims paid.`;
+    `Your orchard · Round ${state.round} · #${humanRow.rank} · ${human.groves.length} grove${human.groves.length === 1 ? '' : 's'} · $${human.bucks}. ` +
+    `Storms dodged: ${state.stats.stormsSurvived} · Trades: ${state.stats.tradesDone}. ` +
+    `Insurance premiums paid: $${prem} · Claims received: $${claims}.`;
 
   const tieEl = $('gameover-tiebreak');
   if (state.tiebreakNote) {

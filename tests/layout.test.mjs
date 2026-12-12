@@ -48,3 +48,12 @@ test('the fixed banner has an opaque background, so the page under it does not s
     assert.doesNotMatch(bg[1], /rgba|hsla|var\(--panel-bg\)|transparent/);
   }
 });
+
+test('plot prices stack above every tree row', () => {
+  const z = selector => Number(where(selector, /z-index/)[0]?.body.match(/z-index:\s*(\d+)/)?.[1] ?? 0);
+  for (let row = 0; row < 4; row++) {
+    const plot = '.farm-plot.row-' + row;
+    assert.equal(z(plot), 0, 'plot traps the label in a stacking context');
+    assert.ok(z('.tree-tag') > z(plot + ' .tree-sprite'));
+  }
+});

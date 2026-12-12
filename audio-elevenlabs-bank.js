@@ -43,8 +43,9 @@ export class ElevenLabsAudioBank {
     this.buffers = new Map();
     this.bags = new Map();
     this.voiceBags = new Map();
-    this.reactionLoads = new Map();
+    this.voiceLoads = new Map();
     this.activeMusic = null;
+    this.pendingSeason = null;
     this.lastVoiceAt = 0;
     this.voiceCooldownMs = 14_000;
   }
@@ -62,10 +63,10 @@ export class ElevenLabsAudioBank {
       this._preloadBag(this.bags, cueId, files);
     }
     for (const [charId, files] of Object.entries(this.manifest.voices || {})) {
-      this._preloadBag(this.voiceBags, charId, files);
+      this.voiceLoads.set(charId, this._preloadBag(this.voiceBags, charId, files));
     }
     for (const [cue, file] of Object.entries(this.manifest.reactions || {})) {
-      this.reactionLoads.set(cue, this._preloadBag(this.voiceBags, cue, [file]));
+      this.voiceLoads.set(cue, this._preloadBag(this.voiceBags, cue, [file]));
     }
     return true;
   }
@@ -136,8 +137,11 @@ export class ElevenLabsAudioBank {
     if (!file || !this.ctx || !this.musicBus) return false;
     // A newer play or stop while this file decodes wins: never start a stale season's loop.
     const req = (this._musicReq = (this._musicReq || 0) + 1);
+    this.pendingSeason = seasonId;
     const buf = await this._decodeFile(file);
-    if (req !== this._musicReq || !buf) return false;
+    if (req !== this._musicReq) return false;
+    this.pendingSeason = null;
+    if (!buf) return false;
     const now = this.ctx.currentTime;
     this.stopSeasonLoop(fadeSec * 0.8);
     const src = this.ctx.createBufferSource();
@@ -157,8 +161,13 @@ export class ElevenLabsAudioBank {
     return this.voiceBags.has(charId);
   }
 
-  stopSeasonLoop(fadeSec = 0.4) {
+  cancelPendingLoop() {
     this._musicReq = (this._musicReq || 0) + 1;
+    this.pendingSeason = null;
+  }
+
+  stopSeasonLoop(fadeSec = 0.4) {
+    this.cancelPendingLoop();
     if (!this.activeMusic || !this.ctx) return;
     const prev = this.activeMusic;
     this.activeMusic = null;

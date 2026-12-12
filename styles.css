@@ -493,15 +493,11 @@ html, body {
   transform: scaleX(1.08);
 }
 
-.farm-plot.row-0 { z-index: 1; }
-.farm-plot.row-1 { z-index: 2; }
-.farm-plot.row-2 { z-index: 3; }
-.farm-plot.row-3 { z-index: 4; }
-
-.farm-plot.row-0 .tree-sprite { scale: 0.86; }
-.farm-plot.row-1 .tree-sprite { scale: 0.95; }
-.farm-plot.row-2 .tree-sprite { scale: 1.03; }
-.farm-plot.row-3 .tree-sprite { scale: 1.06; }
+/* Keep row depth on the sprites so every price can sit above the whole orchard. */
+.farm-plot.row-0 .tree-sprite { z-index: 1; scale: 0.86; }
+.farm-plot.row-1 .tree-sprite { z-index: 2; scale: 0.95; }
+.farm-plot.row-2 .tree-sprite { z-index: 3; scale: 1.03; }
+.farm-plot.row-3 .tree-sprite { z-index: 4; scale: 1.06; }
 
 .tree-sprite {
   position: absolute;
@@ -648,6 +644,7 @@ html, body {
 
 .tree-tag {
   position: absolute;
+  z-index: 5;
   bottom: 2px;
   background: rgba(44, 30, 20, 0.85);
   color: #fff6df;
@@ -1519,6 +1516,16 @@ html, body {
   flex-wrap: wrap;
   align-items: center;
   font-size: 0.85rem;
+}
+
+.setup-controls small {
+  display: block;
+  text-align: center;
+}
+
+.setup-controls:has(#sel-pace option[value="endless"]:checked) small,
+.setup-controls:has(#sel-mode option[value="sprouts"]:checked) small {
+  display: none;
 }
 
 .setup-controls select {

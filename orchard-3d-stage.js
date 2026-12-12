@@ -435,7 +435,7 @@ function createTreeSpriteFallback(fruitId) {
 
 const CAMERA_PRESETS = {
   meadow: { pos: [0, 3.65, 7.35], look: [0, 0.72, -0.35] },
-  closeup: { pos: [-1.15, 2.35, 5.15], look: [-0.35, 0.78, 0.45] },
+  closeup: { pos: [-2.25, 2.35, 5.15], look: [-1.95, 0.78, 0.45] },
 };
 
 function slotToWorld(slot, expanded = false) {
@@ -869,6 +869,10 @@ export class Orchard3DDiorama {
     const p = CAMERA_PRESETS[this.cameraPreset];
     this.targetCamPos.set(...p.pos);
     this.targetCamLook.set(...p.look);
+    // Once the vertical FOV is capped, aim farther left on portrait canvases.
+    if (this.cameraPreset === 'closeup' && this.camera.aspect < 1) {
+      this.targetCamLook.x -= (1 - this.camera.aspect) * 4;
+    }
   }
 
   toggleCameraPreset() {
@@ -1141,6 +1145,7 @@ export class Orchard3DDiorama {
     this.renderer.setSize(w, h, false);
     const aspect = w / h;
     this.camera.aspect = aspect;
+    this.setCameraPreset(this.cameraPreset);
     // The scene is framed for the desktop stage (about 2.2:1) at a 36 degree vertical FOV. On narrower canvases
     // (phones, tablets) keep that horizontal view, so the farmer at the left edge and the barn stay in frame.
     const DESIGN_ASPECT = 2.2;

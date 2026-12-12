@@ -662,9 +662,23 @@ export function refillNursery(state) {
   diversifyTripleNursery(state);
 }
 
+// The next cycle must be predictable before intervening actions and dice consume
+// random numbers. The completed discard order is already known and survives saves.
+function nextEndlessDeck(state) {
+  const cycle = state.eventDiscard.concat(state.eventDeck.slice().reverse());
+  const seed = cycle.reduce((n, card) => Math.imul(n, 31) + card.num, state.seed);
+  return shuffle(cycle, makeRng(seed));
+}
+
 export function drawEventCard(state) {
   if (state.eventDeck.length === 0) {
-    state.eventDeck = shuffle(state.eventDiscard, state._rng);
+    if (state.targets.endless && state.mode === 'living') {
+      state.eventDeck = nextEndlessDeck(state);
+      // Preserve the original Fisher-Yates draw count for subsequent dice and AI.
+      for (let i = 1; i < state.eventDeck.length; i++) state._rng();
+    } else {
+      state.eventDeck = shuffle(state.eventDiscard, state._rng);
+    }
     state.eventDiscard = [];
   }
   const ev = state.eventDeck.pop();
@@ -672,22 +686,20 @@ export function drawEventCard(state) {
   return ev;
 }
 
-export function getForecast(state) {
+export function getForecast(state, viewer = state.players?.[0]) {
   if (state.mode === 'classic') return [];
-  const humanHasVane = (state.players?.[0]?.structures || []).includes('weather-vane');
-  const count = humanHasVane ? 3 : 2;
-  const out = [];
-  for (let i = 1; i <= count; i++) {
-    const idx = state.eventDeck.length - i;
-    if (idx >= 0) out.push(state.eventDeck[idx]);
+  const count = viewer?.structures?.includes('weather-vane') ? 3 : 2;
+  const out = state.eventDeck.slice(-count).reverse();
+  if (state.targets.endless && out.length < count) {
+    out.push(...nextEndlessDeck(state).slice(out.length - count).reverse());
   }
   return out;
 }
 
-/** Returns the exact event card that will resolve on THIS round if known (Living mode, non-empty deck). */
-export function getResolvingForecastEvent(state) {
-  if (!state || state.mode === 'classic' || state.eventDeck.length === 0) return null;
-  return state.eventDeck[state.eventDeck.length - 1];
+/** The risk strip, trades and AI all see the same resolving event. */
+export function getResolvingForecastEvent(state, viewer) {
+  if (!state || state.mode === 'classic') return null;
+  return state.eventDeck.at(-1) ?? getForecast(state, viewer)[0] ?? null;
 }
 
 function assignPlotSlot(player) {
@@ -786,7 +798,7 @@ export function evaluateTradeOffer(state, fromPlayer, toPlayer, giveGroveId, wan
   const aiDelta = aiGain - aiLoss;
 
   // Compute exposure change against the current-round forecast (in Living mode)
-  const resolvingEv = state.mode === 'living' ? getResolvingForecastEvent(state) : null;
+  const resolvingEv = state.mode === 'living' ? getResolvingForecastEvent(state, toPlayer) : null;
   let humanRiskDelta = 0;
   let aiRiskDelta = 0;
   if (resolvingEv && resolvingEv.kind === 'disaster') {
@@ -899,7 +911,7 @@ export function chooseAiAction(state, ai) {
 
   if (!isRound1 && ai.bucks >= 5) {
     if (state.mode === 'living') {
-      const resolvingEv = getResolvingForecastEvent(state);
+      const resolvingEv = getResolvingForecastEvent(state, ai);
       if (resolvingEv && resolvingEv.kind === 'disaster') {
         const exposure = getEventExposure(state, ai, resolvingEv);
         if (exposure.exposedCount > 0) {

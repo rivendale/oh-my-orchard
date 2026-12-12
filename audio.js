@@ -169,11 +169,7 @@ export class OrchardAudio {
       this._buildNoiseBuffers();
       this.bank = new ElevenLabsAudioBank(this.ctx, { sfxBus: this.sfxBus, musicBus: this.musicBus });
       this.bankReady = this.bank.init();
-      this.bankReady.then(() => {
-        if (!this.muted && this.musicEnabled && this.bank?.hasMusicFor(this.currentSeason)) {
-          this.bank.playSeasonLoop(this.currentSeason);
-        }
-      });
+      this.bankReady.then(() => this.syncSeasonMusic());
     }
 
     if (this.ctx.state !== 'running') {
@@ -235,9 +231,18 @@ export class OrchardAudio {
       const now = this.ctx.currentTime;
       this.musicFilter.frequency.setTargetAtTime(SEASON_SCORES[id].padCut, now, 0.35);
     }
-    if (this.bank && this.musicEnabled && !this.muted) {
-      if (this.bank.hasMusicFor(id)) this.bank.playSeasonLoop(id);
-      else this.bank.stopSeasonLoop(0.6);
+    this.syncSeasonMusic();
+  }
+
+  syncSeasonMusic() {
+    const bank = this.bank;
+    if (!bank?.manifestReady || !this.musicEnabled || this.muted) return;
+    if (!bank.hasMusicFor(this.currentSeason)) {
+      bank.stopSeasonLoop(0.6);
+    } else if (bank.activeMusic?.seasonId === this.currentSeason) {
+      bank.cancelPendingLoop();
+    } else if (bank.pendingSeason !== this.currentSeason) {
+      bank.playSeasonLoop(this.currentSeason);
     }
   }
 
@@ -248,7 +253,10 @@ export class OrchardAudio {
       this.master.gain.cancelScheduledValues(now);
       this.master.gain.setTargetAtTime(this.muted ? 0.0001 : 0.9, now, 0.04);
     }
-    if (!this.muted) this.unlock();
+    if (!this.muted) {
+      this.unlock();
+      this.syncSeasonMusic();
+    }
     return this.muted;
   }
 
@@ -275,7 +283,7 @@ export class OrchardAudio {
     }
     if (this.musicEnabled && !this.muted) {
       this.unlock();
-      this.startMusic();
+      this.syncSeasonMusic();
     }
     return this.musicEnabled;
   }
@@ -284,7 +292,8 @@ export class OrchardAudio {
     if (!this.ctx || this.musicTimer) return;
     const tick = () => {
       const score = SEASON_SCORES[this.currentSeason] || SEASON_SCORES.spring;
-      if (!this.muted && this.musicEnabled && this.ctx && this.ctx.state === 'running' && !document.hidden && !this.bank?.activeMusic) {
+      if (!this.muted && this.musicEnabled && this.ctx && this.ctx.state === 'running' && !document.hidden
+          && this.bank?.manifestReady && !this.bank.pendingSeason && !this.bank.activeMusic) {
         const idx = this.musicStep % score.steps.length;
         const [bass, arp, mel] = score.steps[idx];
         const stepSec = score.stepMs / 1000;
@@ -458,23 +467,25 @@ export class OrchardAudio {
   }
 
   playVoice(charId, opts = {}) {
+    if (this.muted) return false;
     this.unlock();
-    if (this.muted || !this.bank || !this.bank.hasVoice(charId)) return false;
-    this.duckAmbience(0.32, 2.2);
-    return this.bank.playVoice(charId, opts);
+    const bank = this.bank;
+    if (!bank) return false;
+    // A later selection supersedes a voice that is still decoding.
+    const request = Symbol(charId);
+    this.voiceRequest = request;
+    const play = () => {
+      if (this.muted || request !== this.voiceRequest || !bank.hasVoice(charId)) return false;
+      this.duckAmbience(0.32, 2.2);
+      return bank.playVoice(charId, opts);
+    };
+    if (bank.hasVoice(charId)) return play();
+    this.bankReady?.then(() => bank.voiceLoads.get(charId)).then(play).catch(() => {});
+    return false;
   }
 
   playReaction(charId, verdict) {
-    if (this.muted) return false;
-    this.unlock();
-    if (!this.bank) return false;
-    const cue = `${charId}-${verdict}`;
-    // Resuming a pending roll can present the result on the very first gesture.
-    if (this.bank.hasVoice(cue)) return this.playVoice(cue, { force: true });
-    this.bankReady?.then(() => this.bank.reactionLoads.get(cue))
-      .then(() => this.playVoice(cue, { force: true }))
-      .catch(() => {});
-    return false;
+    return this.playVoice(`${charId}-${verdict}`, { force: true });
   }
 
   playPop() {
