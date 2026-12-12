@@ -454,6 +454,11 @@ export class OrchardAudio {
     return this.bank.playVoice(charId, opts);
   }
 
+  playReaction(charId, verdict) {
+    if (this.muted) return false;
+    return this.playVoice(`${charId}-${verdict}`, { force: true });
+  }
+
   playPop() {
     this.unlock();
     this._tone(420, 0.07, { type: 'sine', gain: 0.13, slideTo: 720, attack: 0.005 });

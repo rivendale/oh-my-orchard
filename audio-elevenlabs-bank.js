@@ -63,6 +63,9 @@ export class ElevenLabsAudioBank {
     for (const [charId, files] of Object.entries(this.manifest.voices || {})) {
       this._preloadBag(this.voiceBags, charId, files);
     }
+    for (const [cue, file] of Object.entries(this.manifest.reactions || {})) {
+      this._preloadBag(this.voiceBags, cue, [file]);
+    }
     return true;
   }
 
@@ -150,7 +153,7 @@ export class ElevenLabsAudioBank {
   }
 
   hasVoice(charId) {
-    return Boolean(this.manifest?.voices?.[charId]?.length);
+    return this.voiceBags.has(charId);
   }
 
   stopSeasonLoop(fadeSec = 0.4) {

@@ -23,6 +23,7 @@ import {
   applyPlayerAction,
   evaluateTradeOffer,
   executeTrade,
+  eventVerdict,
   resolveRound,
   advanceToNextRound,
   continueEndless,
@@ -31,6 +32,7 @@ import {
   getForecast,
   getResolvingForecastEvent,
 } from './engine.js';
+import { eventRows } from './event-card.js';
 import {
   PLAYER_EMOJIS,
   generateRoundBanter,
@@ -661,7 +663,29 @@ function resumeSavedGame() {
  * RENDERING: HUD, RISK STRIP, MEADOW, FARM STAND, ACTION DOCK, SIDEBAR
  * ========================================================================== */
 
+function renderRoundStrip(history) {
+  const strip = $('round-strip');
+  strip.replaceChildren();
+  if (!history.length) return;
+  for (const { round, status } of history) {
+    const dot = el('span', `round-dot ${status}`);
+    dot.title = `Round ${round}, ${status === 'none' ? 'no adverse event' : status}`;
+    dot.setAttribute('role', 'img');
+    dot.setAttribute('aria-label', dot.title);
+    strip.append(dot);
+  }
+  const { delta } = history.at(-1);
+  const arrow = delta > 0 ? '↑' : delta < 0 ? '↓' : '→';
+  const trend = el('strong', 'cash-trend', `${arrow} $${Math.abs(delta)}`);
+  const direction = delta > 0 ? 'up' : delta < 0 ? 'down' : 'unchanged';
+  trend.title = `Cash since last round, ${direction} $${Math.abs(delta)}`;
+  trend.setAttribute('role', 'img');
+  trend.setAttribute('aria-label', trend.title);
+  strip.append(trend);
+}
+
 function renderHud() {
+  renderRoundStrip(state.roundHistory);
   const human = state.players[0];
   const ch = CHAR_BY_ID[human.charId];
   const fav = FRUIT_BY_ID[ch.favoriteFruit].name;
@@ -1473,7 +1497,6 @@ function handleHumanAction(action) {
   const human = state.players[0];
   if (human.actedThisRound) return;
 
-  const wasInsuredBefore = human.insured;
   const beforeIds = new Set(human.groves.map((g) => g.id));
 
   try {
@@ -1485,8 +1508,6 @@ function handleHumanAction(action) {
 
   // Persist immediately once action/mystery card commits so page reload cannot undo or free-peek (OMO-13)
   persistLiveGame();
-
-  const humanInsured = human.insured || wasInsuredBefore;
 
   if (action.type === 'buy_nursery' || action.type === 'buy_mystery') {
     const added = human.groves.find((g) => !beforeIds.has(g.id));
@@ -1519,7 +1540,7 @@ function handleHumanAction(action) {
     persistLiveGame();
     const { event, results } = outcome;
     const humanRes = results[0];
-    const isHit = event.kind === 'disaster' && humanRes.roll === event.num;
+    const verdict = eventVerdict(humanRes);
     const isBoom = event.kind === 'boom';
 
     const bannerText =
@@ -1533,17 +1554,17 @@ function handleHumanAction(action) {
       targetFace: humanRes.roll,
       bannerText,
       onLanded: (face) => {
-        audio.playDiceResult({ isHit, isBoom, isInsured: humanInsured });
+        audio.playDiceResult({ isHit: verdict !== 'safe', isBoom, isInsured: verdict === 'insured' });
         audio.playEventSound(event.id);
 
-        if (isHit && !humanInsured && humanRes.lostCount > 0) {
+        if (verdict === 'hit') {
           triggerStageShake();
           return { text: `${DIE_GLYPHS[face]} Rolled ${face} — DIRECT STORM HIT!`, tone: 'hit' };
         }
-        if (isHit && humanRes.savedByScarecrow > 0 && humanRes.lostCount === 0) {
+        if (humanRes.savedByScarecrow > 0 && humanRes.lostCount === 0) {
           return { text: `${DIE_GLYPHS[face]} Rolled ${face} — 🌾 SCARECROW SAVED IT!`, tone: 'safe' };
         }
-        if (isHit && humanInsured && humanRes.lostCount > 0) {
+        if (verdict === 'insured') {
           return { text: `${DIE_GLYPHS[face]} Rolled ${face} — 🛡️ INSURED PAYOUT (+$${humanRes.eventDelta})!`, tone: 'boom' };
         }
         if (event.id === 'riches') {
@@ -1565,6 +1586,24 @@ function handleHumanAction(action) {
   }, 360);
 }
 
+function renderEventRule(event, unit) {
+  const rule = $('event-rule');
+  if (event.id === 'sunny') {
+    rule.textContent = `${event.icon} 🌳 ×2`;
+  } else if (event.id === 'riches') {
+    rule.textContent = `${event.icon} ⚀–⚂ +$4 · ⚃–⚅ +$10`;
+  } else {
+    const tree = el('img');
+    tree.src = `./assets/trees/${event.fruit}.png`;
+    tree.alt = FRUIT_BY_ID[event.fruit].name;
+    tree.title = tree.alt;
+    rule.replaceChildren(`${event.icon} ${DIE_GLYPHS[event.num]} → −`, tree, ` −$${unit} · 🛡️ +$${unit}`);
+  }
+  const description = formatEventDescription(event, state);
+  rule.setAttribute('aria-label', description);
+  return description;
+}
+
 function presentEventOutcome(outcome) {
   const { event, results, winnerId, milestone } = outcome;
   const humanRes = results[0];
@@ -1572,9 +1611,14 @@ function presentEventOutcome(outcome) {
   applyWeatherTheme(event.id);
   setVideoSource($('event-video'), event.id);
 
-  $('event-title').textContent = `${event.icon} Round ${state.round}: ${event.name}${event.num ? ` (Hit on #${event.num})` : ''}`;
-  $('die-face').textContent = `${DIE_GLYPHS[humanRes.roll]} ${humanRes.roll}`;
-  const activeDesc = formatEventDescription(event, state);
+  const verdict = eventVerdict(humanRes);
+  const badge = $('event-verdict');
+  badge.className = `event-verdict ${verdict}`;
+  badge.textContent = { hit: '✗ HIT', safe: '✓ SAFE', insured: '🛡️ INSURED' }[verdict];
+  audio.playReaction(humanRes.charId, verdict);
+  $('event-title').textContent = `Round ${outcome.round} · ${event.name}`;
+  $('event-details').open = false;
+  const activeDesc = renderEventRule(event, humanRes.receipt.stormUnit);
   $('event-desc').textContent = milestone
     ? `🌾 10-Round Valley Fair #${milestone.fairNumber}! Leader: ${milestone.leaderName} (${milestone.leaderGroves} groves, $${milestone.leaderBucks}). ${activeDesc}`
     : activeDesc;
@@ -1589,21 +1633,25 @@ function presentEventOutcome(outcome) {
 
   const rows = $('event-rows');
   rows.replaceChildren();
-  for (const r of results) {
-    const row = el('div', `event-row${r.playerId === 'human' ? ' human' : ''}`);
-    row.appendChild(el('span', '', `${r.name} (${DIE_GLYPHS[r.roll]}${r.roll}): ${r.note}`));
-    const sign = r.totalDelta >= 0 ? `+$${r.totalDelta}` : `-$${Math.abs(r.totalDelta)}`;
-    row.appendChild(el('span', '', `${sign} → $${r.bucksAfter}`));
-    rows.appendChild(row);
+  for (const r of eventRows(results)) {
+    const row = el('div', `event-row ${r.verdict}${r.human ? ' human' : ''}`);
+    const face = el('img');
+    face.src = `./assets/characters/${r.charId}.png`;
+    face.alt = '';
+    const amount = `${r.delta < 0 ? '−' : r.delta > 0 ? '+' : ''}$${Math.abs(r.delta)}`;
+    const name = r.human ? 'You' : r.name;
+    row.setAttribute('role', 'img');
+    row.setAttribute('aria-label', `${name}, rolled ${r.roll}, ${r.verdict}, event change ${r.delta < 0 ? 'minus' : 'plus'} $${Math.abs(r.delta)}`);
+    row.append(face, el('span', '', name), el('span', 'event-die', DIE_GLYPHS[r.roll]),
+      el('strong', 'event-mark', r.verdict === 'insured' ? '🛡️✓' : r.mark),
+      el('strong', r.delta < 0 ? 'loss' : 'gain', amount));
+    rows.append(row);
   }
+  $('event-notes').replaceChildren(...results.map(r =>
+    el('p', '', `${r.name} · ${r.note} Balance $${r.bucksAfter}.`)));
 
-  const humanSign = humanRes.totalDelta >= 0 ? `+$${humanRes.totalDelta} Harvest!` : `-$${Math.abs(humanRes.totalDelta)} Storm Hit!`;
-  if (humanRes.totalDelta < 0) diorama.triggerStormShake(1.0);
-  else if (humanRes.totalDelta >= 6) {
-    diorama.triggerCelebrate(1.3);
-    audio.playVoice(state.players[0].charId);
-  }
-  showFloat(humanSign, { negative: humanRes.totalDelta < 0 });
+  if (verdict === 'hit') diorama.triggerStormShake(1.0);
+  else if (humanRes.totalDelta >= 6) diorama.triggerCelebrate(1.3);
 
   $('btn-next-round').disabled = Boolean(winnerId);
   $('event-banner').classList.add('visible');
@@ -1935,7 +1983,7 @@ function wireEvents() {
       const m = audio.toggleMute();
       $('btn-mute').textContent = m ? '🔇 Sound: OFF' : '🔊 Sound: ON';
     } else if (e.key === ' ' && state && state.phase === 'event' && !isRolling) {
-      if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      if (tag === 'SUMMARY' || tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
       e.preventDefault();
       $('btn-next-round').click();
     }

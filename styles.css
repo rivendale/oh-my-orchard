@@ -30,11 +30,31 @@ html, body {
 
 .app-shell {
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto auto 1fr;
   height: 100dvh;
   width: 100vw;
   background: linear-gradient(180deg, #dceaf2 0%, #8eb46f 100%);
 }
+
+/* Completed rounds, oldest first */
+.round-strip {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  background: var(--cream-deep);
+}
+.round-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #878481;
+  border: 1px solid #0003;
+}
+.round-dot.safe, .event-verdict.safe { background: #246938; }
+.round-dot.hit, .event-verdict.hit { background: #b32626; }
+.round-dot.insured, .event-verdict.insured { background: #ffca45; color: #402800; }
+.cash-trend { margin-left: 4px; font-size: .82rem; line-height: 22px; }
 
 /* TOP BAR */
 .topbar {
@@ -828,6 +848,7 @@ html, body {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 8.2;
+  min-height: 84px;
   background: #1b140e;
   overflow: hidden;
   border-bottom: 3px solid var(--wood);
@@ -836,7 +857,7 @@ html, body {
 /* Short desktop windows (1280x720, 1366x768): the event film becomes a strip, so the roll rows and Next Round fit in
    the card (#8 read: at 1280x720 the rows and the button sat below the card's fold). The bar stays sticky as a backstop. */
 @media (min-width: 961px) and (max-height: 820px) {
-  .event-cinema { aspect-ratio: 16 / 3.6; }
+  .event-cinema { aspect-ratio: 16 / 3.6; min-height: 78px; }
 }
 /* Medium-height desktop windows (821 to 1000px tall) with 6 players: the film shrinks less, and the bar stays
    sticky at every desktop height, so Next Round is always in the card (#8 second read, point 1). */
@@ -916,39 +937,66 @@ html, body {
   color: #7c221d;
 }
 
-.die-face {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 38px;
-  height: 38px;
-  padding: 0 8px;
-  border-radius: 10px;
-  background: #fffaf0;
-  color: var(--ink);
-  border: 2px solid var(--wood-dark);
-  font-size: 1.25rem;
-  font-weight: 900;
-  box-shadow: 0 3px 0 var(--wood-dark);
+.event-verdict {
+  position: absolute;
+  top: 7px;
+  left: 10px;
+  z-index: 1;
+  padding: 3px 12px;
+  border: 2px solid var(--cream);
+  border-radius: 20px;
+  box-shadow: 0 2px 6px #0007;
+  color: white;
+  font-size: 1.1rem;
+  letter-spacing: .04em;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .event-banner.visible .event-verdict.hit { animation: verdict-shake 320ms ease-out; }
+}
+@keyframes verdict-shake {
+  20%, 60% { transform: translateX(-5px); }
+  40%, 80% { transform: translateX(5px); }
 }
 
-.event-rows {
-  display: grid;
-  gap: 4px;
-  margin-bottom: 10px;
-  font-size: 0.82rem;
-}
-
+.event-rule img { width: 26px; height: 26px; object-fit: contain; vertical-align: middle; }
+.event-rule { text-align: center; font-weight: 800; margin-bottom: 6px; }
+.event-rows { display: grid; gap: 3px; font-size: .84rem; }
 .event-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 4px 8px;
+  display: grid;
+  grid-template-columns: 26px 1fr 26px 38px 5ch;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
   border-radius: 8px;
   background: rgba(124, 77, 43, 0.08);
 }
+.event-row img { width: 26px; height: 26px; object-fit: contain; }
+.event-row.human {
+  background: #fff3cb;
+  box-shadow: inset 0 0 0 2px #a56c19;
+  font-weight: 800;
+}
+.event-die, .event-mark { text-align: center; font-size: 1.35rem; line-height: 1; }
+.event-mark, .event-row .gain { color: #205e2d; }
+.event-row.hit .event-mark, .event-row .loss { color: #a51d1d; }
+.event-row.insured .event-mark { font-size: .94rem; }
+.event-row strong:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+#event-details { font-size: .84rem; }
+#event-details summary {
+  cursor: pointer;
+  padding: 7px 2px;
+  font-weight: 700;
+  color: var(--wood-dark);
+  scroll-margin-bottom: 66px;
+}
+#event-details summary:focus-visible { outline: 2px solid var(--green); }
+#event-notes p { margin: 5px 0; }
 
-.event-row.human { background: rgba(61, 122, 71, 0.16); font-weight: 700; }
+@media (min-width: 961px) and (max-height: 820px) {
+  .event-body { padding: 5px 9px; }
+  .event-row { padding-block: 0; }
+  .event-title { font-size: .94rem; }
+}
 
 .event-actions {
   display: flex;
@@ -1984,16 +2032,6 @@ html, body {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-/* The die badge holds a die glyph and a digit: keep them on one line at any font width (homelab's rc2 phone shot
-   wrapped the digit under the glyph and clipped it), and never let a long event title squeeze the badge. */
-.die-face {
-  white-space: nowrap;
-  line-height: 1;
-  flex-shrink: 0;
-  height: auto;
-  min-height: 38px;
 }
 
 @media (max-width: 640px) {
