@@ -70,6 +70,21 @@
   "voices": {
     "banker-cat": [
       "voices/voice-banker-cat-daniel.ogg"
+    ],
+    "wise-owl": [
+      "voices/voice-wise-owl-george.ogg"
+    ],
+    "early-bird": [
+      "voices/voice-early-bird-jessica.ogg"
+    ],
+    "trader-fox": [
+      "voices/voice-trader-fox-callum.ogg"
+    ],
+    "lucky-dog": [
+      "voices/voice-lucky-dog-charlie.ogg"
+    ],
+    "worker-bee": [
+      "voices/voice-worker-bee-laura.ogg"
     ]
   }
 }
