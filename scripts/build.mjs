@@ -17,6 +17,7 @@ const RUNTIME_FILES = [
   'index.html',
   'styles.css',
   'app.js',
+  'event-card.js',
   'little-sprouts.js',
   'little-sprouts.css',
   'engine.js',

@@ -43,6 +43,7 @@
         <button id="btn-new" class="btn ghost" type="button">New Game</button>
       </div>
     </header>
+    <div id="round-strip" class="round-strip" role="group" aria-label="Your recent rounds"></div>
 
     <main class="main-grid">
       <section class="orchard-column">
@@ -80,16 +81,21 @@
           <!-- EVENT CINEMA + VIDEO BANNER -->
           <div class="event-banner" id="event-banner" role="status" aria-live="polite">
             <div class="event-cinema">
+              <strong id="event-verdict" class="event-verdict"></strong>
               <video id="event-video" class="event-video" autoplay loop muted playsinline preload="auto"></video>
               <div class="event-cinema-overlay">
                 <h2 class="event-title" id="event-title">Event</h2>
-                <div class="die-face" id="die-face" title="Your die roll">🎲</div>
               </div>
             </div>
             <div class="event-body">
-              <div id="event-desc" class="event-desc"></div>
-              <div id="event-receipt" class="event-receipt hidden"></div>
+              <div id="event-rule" class="event-rule" role="img"></div>
               <div class="event-rows" id="event-rows"></div>
+              <details id="event-details">
+                <summary>Details</summary>
+                <div id="event-desc" class="event-desc"></div>
+                <div id="event-receipt" class="event-receipt hidden"></div>
+                <div id="event-notes"></div>
+              </details>
               <div class="event-actions">
                 <button id="btn-next-round" class="btn primary" type="button">Next Round → (Space)</button>
               </div>

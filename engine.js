@@ -564,6 +564,7 @@ export function createGame({
     eventDiscard: [],
     currentEvent: null,
     lastOutcome: null,
+    roundHistory: [],
     winnerId: null,
     winnerIds: [],
     tiebreakNote: '',
@@ -1026,6 +1027,11 @@ export function getMatchStandings(state) {
   return rows.map((r, idx) => ({ ...r, rank: r.isWinner ? 1 : idx + 1 }));
 }
 
+export function eventVerdict(result) {
+  if (!result.lostCount) return 'safe';
+  return result.insured ? 'insured' : 'hit';
+}
+
 /**
  * Resolve all remaining AI actions, flip the Event card, roll dice for all players,
  * apply Insurance / Disasters / Booms, pay harvest income, and check Top Orchard winner.
@@ -1249,6 +1255,15 @@ export function resolveRound(state) {
     tiebreakNote: state.tiebreakNote,
     milestone,
   };
+  // The receipt starts after trades and stand sales. Compare settled balances instead.
+  const previous = state.lastOutcome?.results?.[0]?.bucksAfter;
+  const start = Number.isFinite(previous) ? previous : state.round === 1 ? 10 : humanRes.receipt.startBucks;
+  state.roundHistory.push({
+    round: state.round,
+    status: ev.kind === 'boom' ? 'none' : eventVerdict(humanRes),
+    delta: humanRes.bucksAfter - start,
+  });
+  if (state.roundHistory.length > 8) state.roundHistory.shift();
   state.lastOutcome = outcome;
   return outcome;
 }
@@ -1412,6 +1427,10 @@ export function deserializeState(snap) {
     eventDeck: finalEventDeck,
     eventDiscard,
     currentEvent: null,
+    roundHistory: Array.isArray(snap.roundHistory)
+      ? snap.roundHistory.slice(-8).filter(r => Number.isInteger(r?.round) && r.round > 0 && r.round <= round
+          && ['hit', 'safe', 'insured', 'none'].includes(r.status) && Number.isFinite(r.delta))
+      : [],
     lastOutcome: snap.lastOutcome && typeof snap.lastOutcome === 'object' ? snap.lastOutcome : null,
     winnerId: null,
     winnerIds: [],
