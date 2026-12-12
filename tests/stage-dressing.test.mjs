@@ -54,7 +54,7 @@ test('shared beds, contact shadows and instancing survive season and occupancy c
   Object.assign(d, {
     scene: new THREE.Scene(), plotsGroup: new THREE.Group(), structsGroup: new THREE.Group(),
     hemi: new THREE.HemisphereLight(), key: new THREE.DirectionalLight(),
-    meadowMat: new THREE.MeshStandardMaterial(), moteMat: new THREE.PointsMaterial(),
+    meadowMat: new THREE.MeshStandardMaterial(),
     clock: {getElapsedTime: () => 0}, ready: true,
   });
   d.scene.fog = new THREE.FogExp2();
@@ -68,6 +68,10 @@ test('shared beds, contact shadows and instancing survive season and occupancy c
   const springSky = d.scene.background;
   watch(springSky);
   d._createDressing();
+  assert.ok(d.motes?.isInstancedMesh, 'seasonal particles share one instanced mesh');
+  assert.equal(d.motes.count, 400);
+  assert.equal(d.motes.material.uniforms.shape.value, 1);
+  assert.equal(d.motes.material.uniforms.time, d.windTime);
   assert.equal(d.soilPads.length, 16);
   const [first, second] = d.soilPads;
   assert.equal(first.geometry, second.geometry);
@@ -83,6 +87,8 @@ test('shared beds, contact shadows and instancing survive season and occupancy c
   assert.match(shader.vertexShader, /sin\(meadowTime/);
   const tint = d.batches.grass.material.color.clone();
   d.setSeason('winter');
+  assert.equal(d.motes.material.uniforms.shape.value, 0);
+  assert.equal(d.motes.material.uniforms.tint.value.getHex(), 0xffffff);
   assert.equal(watched.get(springSky), 1);
   assert.equal(d.batches.flower.visible, false);
   assert.ok(!d.batches.grass.material.color.equals(tint));
@@ -97,7 +103,7 @@ test('shared beds, contact shadows and instancing survive season and occupancy c
   assert.equal(first.contact.material.depthWrite, false);
   await d.syncState({groves: []});
   assert.ok(first.stake.visible && !first.contact.visible);
-  for (const root of [d.plotsGroup, ...batches, d.farmerContact]) {
+  for (const root of [d.plotsGroup, ...batches, d.motes, d.farmerContact]) {
     root.traverse(m => {
       if (!m.isMesh) return;
       if (m.isInstancedMesh) watch(m);
