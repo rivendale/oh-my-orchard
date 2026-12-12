@@ -947,7 +947,6 @@ function renderOrchardPlots() {
       // The fruit name is its own span so a narrow 3D stage can drop it (the bold fruit already says which tree).
       const tag = el('span', tagClass);
       tag.append(`${warn}#${fruit.num} `, el('span', 'tag-name', `${fruit.name} `), price);
-      tag.setAttribute('aria-label', `${warn}#${fruit.num} ${fruit.name} ${price}`);
       tag.dataset.slot = String(slot);
       plot.appendChild(tag);
     }

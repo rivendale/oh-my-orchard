@@ -592,21 +592,44 @@ export class Orchard3DDiorama {
     const cr = this.canvas.getBoundingClientRect();
     const v = this._tagVec || (this._tagVec = new THREE.Vector3());
     const out = [];
+    // Widths are read while a tag is in each state: full (with the fruit name) and compact (number and price).
+    const full = this._tagFullWidth || (this._tagFullWidth = new WeakMap());
+    const small = this._tagSmallWidth || (this._tagSmallWidth = new WeakMap());
     for (const tag of tags) {
       const slot = Number(tag.dataset.slot);
       const entry = this.plotEntries && this.plotEntries.get(slot);
       const p = entry ? entry.group.position : this._slotToWorld(slot, this.expanded);
       v.set(p.x, 0.02, p.z + 0.42).project(this.camera);
+      // sx, sy: screen position, used to compare tags; x, y: the same point in the tag's own positioned parent.
+      const sx = cr.left + ((v.x + 1) / 2) * cr.width;
+      const sy = cr.top + ((1 - v.y) / 2) * cr.height;
       const pr = tag.parentElement.getBoundingClientRect();
-      const x = cr.left + ((v.x + 1) / 2) * cr.width - pr.left;
-      const y = cr.top + ((1 - v.y) / 2) * cr.height - pr.top;
       const off = v.z > 1 || v.x < -1.05 || v.x > 1.05 || v.y < -1.05 || v.y > 1.05;
-      out.push([tag, x, y, off]);
+      const isCompact = tag.classList.contains('tag-compact');
+      (isCompact ? small : full).set(tag, tag.offsetWidth);
+      out.push({ tag, sx, sy, x: sx - pr.left, y: sy - pr.top, off, h: tag.offsetHeight,
+        wFull: full.get(tag) ?? tag.offsetWidth, wSmall: small.get(tag) });
     }
-    for (const [tag, x, y, off] of out) {
+    // Trees close together on screen (a narrow stage, or the far row) would overlap their tags: those tags show
+    // only the number and price, and the fruit name stays in the text for screen readers. Compact tags that would
+    // still touch alternate down by one tag height.
+    const GAP = 4;
+    const near = (a, b, wa, wb) => Math.abs(b.sy - a.sy) < Math.max(a.h, b.h) && Math.abs(b.sx - a.sx) < (wa + wb) / 2 + GAP;
+    const shown = out.filter((a) => !a.off);
+    for (const a of out) a.compact = shown.some((b) => b !== a && near(a, b, a.wFull, b.wFull));
+    const sw = (a) => (a.compact ? (a.wSmall ?? a.wFull * 0.6) : a.wFull);
+    const placed = [];
+    for (const a of [...shown].sort((m, n) => m.sx - n.sx)) {
+      a.drop = 0;
+      const hit = placed.find((b) => Math.abs(b.sy + b.drop - a.sy) < Math.max(a.h, b.h) && Math.abs(b.sx - a.sx) < (sw(a) + sw(b)) / 2 + GAP);
+      if (hit) a.drop = hit.drop ? 0 : a.h + 2;
+      placed.push(a);
+    }
+    for (const { tag, x, y, off, compact, drop } of out) {
       tag.style.setProperty('--tag-x', `${x.toFixed(1)}px`);
-      tag.style.setProperty('--tag-y', `${y.toFixed(1)}px`);
+      tag.style.setProperty('--tag-y', `${(y + (drop || 0)).toFixed(1)}px`);
       tag.classList.toggle('tag-offscreen', off);
+      tag.classList.toggle('tag-compact', Boolean(compact));
     }
   }
 
