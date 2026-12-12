@@ -83,8 +83,9 @@ export const guided = s => !s.open && s.baskets === 0;
 // Only plot fields travel with the tree. Stars, friend and listening history are shared.
 export function selectPlot(s, index) {
   if (!s.open || s.pending || s.step === 'picnic' || index === s.active || ![0, 1].includes(index)) return s;
-  const other = Object.fromEntries(Object.keys(emptyPlot()).map(key => [key, s[key]]));
-  return { ...s, ...s.other, active: index, other, feedback: [] };
+  const keys = Object.keys(emptyPlot());
+  const plot = source => Object.fromEntries(keys.map(key => [key, source[key]]));
+  return { ...s, ...plot(s.other), active: index, other: plot(s), feedback: [] };
 }
 
 export function arrive(s, index, random = Math.random) {

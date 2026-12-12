@@ -195,7 +195,7 @@ check('celebration blocks actions and prompts until both animation and line fini
   ({ start, interact, settle, prompt }) => {
     const s = interact({ ...start(), step: 'water', drops: 2 }, 'water');
     assert.equal(prompt(s), null);
-    assert.equal(interact(s, 'sun'), s);
+    assert.equal(interact(s, 'water'), s);
     assert.equal(settle(s, 1999, true), s);
     assert.equal(settle(s, 4000, false), s);
     assert.equal(prompt(settle(s, 2000, true)), 12);
@@ -208,6 +208,80 @@ check('guided first basket, delayed help thereafter, open on picnic replay', api
   for (const baskets of [1,2,3,4]) assert.equal(api.guided({ ...s, baskets }), false);
   assert.equal(api.guided(replay(api)), false);
   assert.equal(replay(api).open, true);
+});
+
+check('plot switches move only tree data in either direction', api => {
+  const meadow = replay(api);
+  const planted = api.interact(meadow, 'pear');
+  const next = api.selectPlot(planted, 1);
+  assert.deepEqual(next.other, {
+    ...meadow.other, fruit: 'pear', pats: 0, listenedPlant: true,
+  });
+  // Even a stale whole-state snapshot must not roll back shared progress.
+  const shared = { baskets: 3, turns: 7, listened: 5, friend: 'wise-owl', focus: 'Plan Ahead' };
+  const restored = api.selectPlot({ ...next, ...shared, other: planted }, 0);
+  assert.deepEqual(restored, { ...planted, ...shared });
+});
+
+check('plot selection refuses closed, pending, picnic, current and invalid plots', api => {
+  const s = replay(api);
+  const closed = api.tap(api.start(), 'play');
+  const pending = { ...s, pending: s };
+  const picnic = { ...s, step: 'picnic' };
+  for (const [state, index, reason] of [
+    [closed, 1, 'closed'], [pending, 1, 'pending'], [picnic, 1, 'picnic'],
+    [s, 0, 'current'], [s, -1, 'negative'], [s, 2, 'out of range'],
+  ]) assert.equal(api.selectPlot(state, index), state, reason);
+});
+
+check('weather ignores blocked turns and plots that are not growing', api => {
+  const s = replay(api);
+  const growing = { ...s.other, step: 'growing', fruit: 'pear' };
+  const closed = { ...s, ...growing, open: false };
+  assert.equal(api.arrive(closed, 0, () => 0), closed, 'closed');
+  for (const [reason, state] of [
+    ['pending', { ...s, other: growing, pending: s }],
+    ['picnic', { ...s, other: growing, step: 'picnic' }],
+    ['empty', s],
+  ]) assert.equal(api.arrive(state, 1, () => 0), state, reason);
+  assert.equal(api.prompt({ ...s, ...growing }), null);
+});
+
+check('only offered seeds and the current action count toward a turn', api => {
+  const s = api.tap(api.start(), 'play', () => 0);
+  const open = replay(api);
+  assert.equal(api.interact(open, 'pat'), open);
+  assert.equal(api.tap(s, 'olive'), s);
+  assert.equal(api.interact(s, 'olive'), s);
+  const wrong = s.offer.find(id => id !== s.fruit);
+  const hinted = api.interact(s, wrong);
+  assert.equal(hinted.hint, true);
+  const later = api.interact({ ...s, baskets: 1 }, wrong);
+  assert.equal(later.hint, false);
+  assert.equal(later.pats, null);
+  assert.equal(api.interact(s, s.fruit, undefined, false).listenedPlant, false);
+  const planted = api.interact(hinted, s.fruit);
+  assert.equal(api.prompt(planted), null);
+  assert.equal(api.interact(planted, s.fruit), planted);
+  assert.equal(api.interact(planted, 'pat', 'hole'), planted);
+  const watering = api.interact(api.interact(planted, 'pat'), 'pat').pending;
+  assert.equal(watering.listened, 0);
+  assert.equal(api.interact(watering, 'pat'), watering);
+});
+
+check('home preserves the meadow unlock and chosen friend', api => {
+  const picnic = { ...replay(api), step: 'picnic', friend: 'wise-owl', focus: 'Plan Ahead' };
+  assert.equal(api.tap(picnic, 'play'), picnic);
+  const home = api.tap(picnic, 'home');
+  assert.equal(home.focus, 'Plan Ahead');
+  assert.equal(api.tap(home, 'water'), home);
+  assert.equal(home.friend, 'wise-owl');
+  const open = api.tap(home, 'play');
+  assert.equal(open.open, true);
+  assert.equal(api.prompt(open), 2);
+  assert.equal(api.tap({ ...open, step: 'water' }, 'water').step, 'growing');
+  const seed = api.interact({ ...open, focus: 'Listen & Plant' }, 'pear');
+  assert.equal(api.tap(seed, 'pear').step, 'water');
 });
 
 check('open plots keep independent choices and weather arrives without a tap', api => {

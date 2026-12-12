@@ -154,9 +154,15 @@ test('stage measures uncapped frame intervals and releases costly resources in o
 });
 
 test('disabled stage defers seasonal texture work and skips initialization', () => {
-  const d = new stage.Orchard3DDiorama(null);
+  let requests = 0;
+  const canvas = {
+    style: {}, addEventListener() {}, removeEventListener() {}, setAttribute() {},
+    getContext() { requests++; return null; },
+  };
+  const d = new stage.Orchard3DDiorama(canvas);
   d.setEnabled(false);
   assert.equal(d.init(), false);
+  assert.equal(requests, 0, 'disabled stage requested a rendering context');
   d.ready = true;
   d.setSeason('autumn');
   assert.equal(d.seasonId, 'spring');
@@ -169,22 +175,45 @@ test('disabled stage defers seasonal texture work and skips initialization', () 
 });
 
 // Inspect the actual pass materials without requiring WebGL on the Node runner.
-function postShaders() {
-  const shaders = [];
+function renderPost() {
+  const targets = [];
+  const passes = [];
   const post = createPost({
     extensions: {has: () => true},
     getDrawingBufferSize: size => size.set(1100, 500),
-    setRenderTarget() {},
+    setRenderTarget(target) { if (target) targets.push(target); },
     render(object) {
-      if (object.material) shaders.push(object.material.fragmentShader);
+      if (object.material) passes.push({geometry: object.geometry, material: object.material});
     },
   }, new THREE.PerspectiveCamera());
   post.render(new THREE.Scene());
-  post.dispose();
-  return shaders;
+  return {post, targets, passes};
 }
 
-const [horizontal, composite] = postShaders();
+const {post, passes} = renderPost();
+const [horizontal, composite] = passes.map(pass => pass.material.fragmentShader);
+post.dispose();
+
+test('post releases both targets, the fullscreen geometry and both materials', () => {
+  const {post, targets: [sceneTarget, blurTarget], passes: [first, last]} = renderPost();
+  const resources = {sceneTarget, blurTarget, geometry: first.geometry, blur: first.material, finish: last.material};
+  // Attach after rendering so target resize events cannot count as teardown.
+  const released = [];
+  for (const [name, resource] of Object.entries(resources)) {
+    resource.addEventListener('dispose', () => released.push(name));
+  }
+  post.dispose();
+  assert.deepEqual(released.sort(), Object.keys(resources).sort());
+});
+
+test('stage disposal releases its post chain', t => {
+  const d = desktopStage(t);
+  d.renderer.dispose = () => {};
+  const dispose = t.mock.fn();
+  d.post = {dispose};
+  d.dispose();
+  assert.equal(dispose.mock.callCount(), 1);
+});
 
 function desktopStage(t, width = 1366, height = 640) {
   const ctx = new Proxy({}, {get: () => () => ctx});
@@ -238,6 +267,7 @@ test('all four seasons cap the animated diameter on the desktop stage', t => {
     const cap = uniforms.sizeLimit?.value ?? Infinity;
     for (const depth of [2, 6, 12]) {
       const pixels = Math.min(size, cap * depth) * focal / depth;
+      assert.ok(pixels > 0, `${season} at ${depth} m projects to ${pixels} px`);
       if (pixels > 12 + 1e-9) oversized.push(`${season} at ${depth} m reaches ${pixels.toFixed(2)} px`);
     }
   }
