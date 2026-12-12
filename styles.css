@@ -1650,7 +1650,7 @@ html, body {
   }
 }
 
-@media (max-width: 960px), (max-height: 620px) {
+@media (max-width: 960px), (max-height: 520px) {
   html, body {
     overflow-y: auto;
     overflow-x: clip;
@@ -2014,4 +2014,24 @@ html, body {
     z-index: 5;
     box-shadow: 0 -10px 20px rgba(44, 30, 20, 0.14);
   }
+}
+
+/* Wide but short screens (OpenGame's 1140x600 desktop embed, 1366x640 laptops): keep the side-by-side layout and
+   tighten the chrome, so the HUD, the stage, the saplings, the actions and Next Round fit with no page scroll. */
+@media (min-width: 961px) and (min-height: 521px) and (max-height: 700px) {
+  .topbar { padding: 4px 12px; gap: 5px 10px; }
+  .brand-avatar { width: 30px; height: 30px; }
+  .brand-title { font-size: 1rem; }
+  .brand-sub { font-size: 0.7rem; }
+  .hud-pills { gap: 5px; }
+  .hud-pill { padding: 2px 9px; font-size: 0.76rem; }
+  .topbar-controls { gap: 4px; }
+  .topbar-controls .btn { padding: 3px 9px; font-size: 0.74rem; min-height: 0; }
+  .action-dock { padding: 5px 12px 6px; gap: 4px; }
+  .sapling-card { padding: 3px 8px; }
+  .sapling-card img { width: 32px; height: 32px; }
+  .utility-actions { gap: 5px; }
+  .utility-actions .btn { padding: 4px 9px; font-size: 0.76rem; }
+  /* The round result sits at the stage's right edge, so the farmer and the front trees stay visible as they react. */
+  .event-banner { left: auto; right: 10px; transform: none; width: min(470px, 52%); }
 }

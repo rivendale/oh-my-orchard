@@ -309,14 +309,20 @@ export class Orchard3DDiorama {
     this.scene.add(this.hemi, this.key, this.fill);
 
     // Ground meadow + gentle backdrop hills + fence
-    const groundGeo = new THREE.PlaneGeometry(24, 16, 20, 14);
+    // The ground runs far past the sides of every camera's view (a narrow phone canvas widens the FOV), so its side
+    // edges never show as a diagonal line against the sky; the back ridge stays where it was and meets the sky. The
+    // painted texture keeps its 24 m footprint around the orchard, and its edge colours carry on to either side.
+    const GROUND_W = 96;
+    const groundGeo = new THREE.PlaneGeometry(GROUND_W, 16, 80, 14);
     const pos = groundGeo.attributes.position;
+    const uv = groundGeo.attributes.uv;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const y = pos.getY(i);
       // Flat playable orchard basin; gently rising scenic hills behind the fence
       const hill = y > 3.2 ? Math.pow((y - 3.2) * 0.34, 1.45) + Math.sin(x * 0.45) * 0.22 : 0;
       pos.setZ(i, hill);
+      uv.setX(i, (x + 12) / 24);
     }
     groundGeo.computeVertexNormals();
     this.meadowMat = new THREE.MeshStandardMaterial({
