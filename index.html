@@ -11,6 +11,7 @@
   <meta property="og:image" content="https://omo.icf.games/assets/valley-backdrop.jpg">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./little-sprouts.css">
 </head>
 <body>
   <div class="app-shell" id="app-shell">
@@ -170,6 +171,7 @@
         <div class="setup-controls">
           <label>Mode:
             <select id="sel-mode">
+              <option value="sprouts">Little Sprouts</option>
               <option value="living" selected>Living Orchard (Nursery + Forecast)</option>
               <option value="classic">Classic Manual (Blind Top-Deck)</option>
             </select>
@@ -192,6 +194,7 @@
         </div>
         <div class="start-actions">
           <button id="btn-resume-game" class="btn gold hidden" type="button">💾 Resume Saved Orchard</button>
+          <button id="btn-sprouts" class="btn gold" type="button">🐰 Little Sprouts</button>
           <button id="btn-start-game" class="btn primary" type="button">🌱 Start Growing!</button>
         </div>
       </div>

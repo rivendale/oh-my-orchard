@@ -459,6 +459,38 @@ export class Orchard3DDiorama {
     this.stormShakeUntil = this.clock.getElapsedTime() + sec;
   }
 
+  // Borrow the meadow without replacing strategy trees, camera choice or farmer.
+  sproutPlot(update) {
+    if (!this.ready) return null;
+    const { enabled, cameraPreset } = this;
+    const group = new THREE.Group();
+    const soil = this.soilPads[0].clone();
+    soil.visible = true;
+    soil.position.set(0, 0.015, 0);
+    group.add(soil);
+    this.scene.add(group);
+    this.setEnabled(true);
+    this.setCameraPreset('meadow');
+    this.resize();
+    this.updateSprouts = t => {
+      this.plotsGroup.visible = this.structsGroup.visible = false;
+      if (this.activeCharMesh) this.activeCharMesh.visible = false;
+      update(t);
+    };
+    return {
+      group, load: loadSharedGlb,
+      close: () => {
+        this.updateSprouts = null;
+        this.scene.remove(group);
+        this.plotsGroup.visible = this.structsGroup.visible = true;
+        if (this.activeCharMesh) this.activeCharMesh.visible = true;
+        this.setCameraPreset(cameraPreset);
+        this.setEnabled(enabled);
+        this.resize();
+      },
+    };
+  }
+
   async syncState({ charId, groves, structures, endless, threatenedFruit, expanded, lastPlantedId }) {
     if (!this.ready) return;
     const seq = ++this.syncSeq;
@@ -700,8 +732,9 @@ export class Orchard3DDiorama {
       this.motes.position.y = Math.sin(t * 0.6) * 0.12;
     }
 
+    this.updateSprouts?.(t);
     this.renderer.render(this.scene, this.camera);
-    this._placeTags();
+    if (!this.updateSprouts) this._placeTags();
   }
 }
 
