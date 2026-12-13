@@ -6,7 +6,7 @@
   <title>Oh! My Orchard! 2.0 — Living 3D Cozy Orchard Strategy</title>
   <meta name="description" content="Grow the valley's Top Orchard! Plant fruit groves, read the Weather Almanac, insure against storms, roll the 3D wooden Season Die, and trade with rival animal farmers.">
   <meta property="og:title" content="Oh! My Orchard! — Cozy Orchard Strategy">
-  <meta property="og:description" content="Plant fruit groves, weather 8 animated valley storms, build cozy orchard structures, and trade with rival farmers.">
+  <meta property="og:description" content="Eight animated valley events await. Plant fruit groves, build cozy orchard structures, and trade with rival farmers.">
   <meta property="og:type" content="website">
   <meta property="og:image" content="https://omo.icf.games/assets/valley-backdrop.jpg">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="./little-sprouts.css">
 </head>
 <body>
+  <small id="save-warning" role="status" hidden>Progress could not be saved</small>
   <div class="app-shell" id="app-shell">
     <header class="topbar">
       <div class="brand-group">
@@ -191,7 +192,7 @@
               <option value="grand">Grand Orchard (15 groves &amp; $180)</option>
               <option value="endless">Endless Valley (Grow Forever + Farm Stand)</option>
             </select>
-            <small>Most money wins a tie.</small>
+            <small>Ties: most money, then most groves, then most structures, then a shared crown.</small>
           </label>
           <label>Farmers:
             <select id="sel-players">
@@ -298,7 +299,7 @@
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="gameover-title" tabindex="-1">
       <h1 id="gameover-title">🏆 Top Orchard!</h1>
       <p id="gameover-summary" class="modal-lead"></p>
-      <strong>Most money wins a tie.</strong>
+      <strong>Ties: most money, then most groves, then most structures, then a shared crown.</strong>
       <div id="gameover-tiebreak" class="gameover-tiebreak hidden"></div>
       <div class="rival-list" id="gameover-standings"></div>
       <div class="setup-bar">

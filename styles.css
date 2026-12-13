@@ -1454,6 +1454,18 @@ html, body {
 
 .modal-backdrop.hidden { display: none; }
 
+#save-warning {
+  position: fixed;
+  z-index: 51;
+  bottom: 0.5rem;
+  right: 0.5rem;
+  padding: 0.3rem 0.6rem;
+  border-radius: 0.5rem;
+  background: #632c1b;
+  color: #fff;
+  pointer-events: none;
+}
+
 .modal-card {
   width: min(820px, 96vw);
   max-height: 92dvh;
