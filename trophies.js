@@ -9,7 +9,7 @@ export const TROPHY_DEFS = [
   { id: 'first-sprout',        icon: '🌱', name: 'First Sprout',        desc: 'Plant your first fruit grove in the valley.' },
   { id: 'favorite-specialist', icon: '⭐', name: 'Grove Specialist',    desc: 'Own 4 or more groves of your Favorite fruit at once.' },
   { id: 'storm-survivor',      icon: '⛈️', name: 'Storm Survivor',      desc: 'Dodge 5 storms in a single valley session.' },
-  { id: 'master-trader',       icon: '🤝', name: 'Valley Dealmaker',    desc: 'Complete 3 win-win swaps at the Trade Stall.' },
+  { id: 'master-trader',       icon: '🤝', name: 'Valley Dealmaker',    desc: 'Complete three accepted swaps.' },
   { id: 'insurance-pro',       icon: '🛡️', name: 'Savvy Hedger',        desc: 'Collect an Orchard Insurance payout during a storm.' },
   { id: 'orchard-architect',   icon: '🏡', name: 'Master Architect',    desc: 'Build all 3 Cozy Orchard Structures in one orchard.' },
   { id: 'top-orchard',         icon: '🏆', name: 'Top Orchard Winner',  desc: 'Win a Quick, Tabletop, or Grand Orchard match.' },
@@ -52,9 +52,14 @@ export function evaluateTrophies(state, unlockedSet = new Set()) {
 const SAVE_KEY = 'omo_saved_game_v1';
 const TROPHY_KEY = 'omo_trophies_v1';
 
-export function loadUnlockedTrophies(storage = globalThis.localStorage) {
+// Accessing the browser getter can itself throw. Call only inside the storage try blocks.
+function resolveStorage(storage) {
+  return storage === undefined ? globalThis.localStorage : storage;
+}
+
+export function loadUnlockedTrophies(storage) {
   try {
-    const raw = storage?.getItem(TROPHY_KEY);
+    const raw = resolveStorage(storage)?.getItem(TROPHY_KEY);
     if (!raw) return new Set();
     const arr = JSON.parse(raw);
     return new Set(Array.isArray(arr) ? arr.filter((id) => typeof id === 'string' && Object.hasOwn(TROPHY_BY_ID, id)) : []);
@@ -63,34 +68,37 @@ export function loadUnlockedTrophies(storage = globalThis.localStorage) {
   }
 }
 
-export function saveUnlockedTrophies(unlockedSet, storage = globalThis.localStorage) {
+export function saveUnlockedTrophies(unlockedSet, storage) {
   try {
-    storage?.setItem(TROPHY_KEY, JSON.stringify([...unlockedSet]));
+    resolveStorage(storage)?.setItem(TROPHY_KEY, JSON.stringify([...unlockedSet]));
   } catch {
     // Ignore private-browsing quota errors
   }
 }
 
-export function saveGameSnapshot(snapshot, storage = globalThis.localStorage) {
+export function saveGameSnapshot(snapshot, storage) {
   try {
-    storage?.setItem(SAVE_KEY, JSON.stringify(snapshot));
+    const target = resolveStorage(storage);
+    if (!target) return false;
+    target.setItem(SAVE_KEY, JSON.stringify(snapshot));
+    return true;
   } catch {
-    // Ignore quota errors
+    return false;
   }
 }
 
-export function loadGameSnapshot(storage = globalThis.localStorage) {
+export function loadGameSnapshot(storage) {
   try {
-    const raw = storage?.getItem(SAVE_KEY);
+    const raw = resolveStorage(storage)?.getItem(SAVE_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
   }
 }
 
-export function clearGameSnapshot(storage = globalThis.localStorage) {
+export function clearGameSnapshot(storage) {
   try {
-    storage?.removeItem(SAVE_KEY);
+    resolveStorage(storage)?.removeItem(SAVE_KEY);
   } catch {
     // Ignore
   }

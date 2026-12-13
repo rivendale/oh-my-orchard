@@ -50,7 +50,6 @@ import {
   saveUnlockedTrophies,
   saveGameSnapshot,
   loadGameSnapshot,
-  clearGameSnapshot,
 } from './trophies.js';
 import { openSprouts } from './little-sprouts.js';
 import { OrchardAudio } from './audio.js';
@@ -303,11 +302,7 @@ function checkAndUnlockTrophies() {
 
 function persistLiveGame() {
   if (!state) return;
-  if (state.phase === 'gameover') {
-    clearGameSnapshot();
-    return;
-  }
-  saveGameSnapshot(serializeState(state));
+  $('save-warning').hidden = saveGameSnapshot(serializeState(state));
 }
 
 function refreshResumeButton() {
@@ -672,6 +667,11 @@ function resumeSavedGame() {
 
   persistLiveGame();
   renderAll();
+  if (state.phase === 'gameover') {
+    checkAndUnlockTrophies();
+    showGameOver();
+    return;
+  }
   showFloat(`💾 Welcome back to Round ${state.round}!`);
 }
 
@@ -820,9 +820,10 @@ function renderTurnRiskStrip(preview = null) {
         ? ` (capped at -$${exp.cashCappedPenalty} available cash)`
         : '';
       const scareText = exp.protectedByScarecrow ? ` · 🌾 1 saved by Scarecrow` : '';
+      const insurance = extraFruitId ? 'Uninsured if planted this turn' : `Insured pays +$${exp.insuredPayout}`;
       const txt =
         `⚠️ ${previewTag}This rd: ${resolvingEv.icon} ${resolvingEv.name} (roll #${exp.rollNum}) threatens ${exp.exposedCount} ${exp.fruitName} grove${exp.exposedCount > 1 ? 's' : ''}` +
-        ` ($${exp.incomeAtRisk}/rd income · -$${exp.nominalPenalty} penalty${capText}${scareText} · Insured pays +$${exp.insuredPayout})`;
+        ` ($${exp.incomeAtRisk}/rd income · -$${exp.nominalPenalty} penalty${capText}${scareText} · ${insurance})`;
       strip.appendChild(el('span', '', txt));
     } else if (exp.protectedByScarecrow > 0) {
       strip.classList.add('safe');
@@ -1037,7 +1038,7 @@ function renderActionDock() {
 
   $('nursery-label').textContent = isRound1 ? ''
     : state.mode === 'classic'
-      ? 'Classic Manual Mode — Buy Top Orchard Card ($5) to Roll Season Die'
+      ? 'Blind events · Buy a card, insure or work'
       : `${season.icon} ${season.name}: ${season.bonus} · Pick 1 Main Action to Roll Season Die`;
 
   const nurseryEl = $('nursery-group');
@@ -1196,7 +1197,7 @@ function structurePaybackNote(s, human) {
     return `Right now: +$${favCount}/rd (+$${favCount * 2} on Sunny Day) · ~${rds} rounds base payback.`;
   }
   if (s.id === 'weather-vane') {
-    return '3-round forecast + $1 every time you dodge a storm (~5/6 storm rounds).';
+    return 'Earn $1 whenever your storm roll misses.';
   }
   if (s.id === 'scarecrow') {
     const unit = getStormUnit(state);
@@ -1714,8 +1715,7 @@ function presentEventOutcome(outcome) {
   }
 
   if (winnerId) {
-    clearGameSnapshot();
-    audio.playWin();
+    if (state.winnerIds.includes(state.players[0].id)) audio.playWin();
     const activeState = state;
     scheduleTimer(() => {
       if (state !== activeState) return;
@@ -1982,7 +1982,7 @@ function wireEvents() {
   });
 
   $('btn-next-round').addEventListener('click', () => {
-    if (!state || state.phase === 'gameover' || anyModalOpen()) return;
+    if (!state || state.phase !== 'event' || isRolling || anyModalOpen()) return;
     audio.playClick();
     $('event-video').pause();
     advanceToNextRound(state);
