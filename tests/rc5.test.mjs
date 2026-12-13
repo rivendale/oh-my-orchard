@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import * as engine from '../engine.js';
+import * as roundView from '../round-view.js';
+import { toastPolicy } from '../banter.js';
 import { OrchardAudio } from '../audio.js';
 import { Orchard3DDiorama, normalizeOriginAndHeight } from '../orchard-3d-stage.js';
 import * as THREE from '../vendor/three/three.module.js';
@@ -48,7 +50,7 @@ test('legacy saves retain the round fallback and zero is a valid RNG state', () 
 });
 
 // Run the actual modal and picker handlers without booting WebGL or the page.
-function setup() {
+function setup(narrow = false) {
   const nodes = new Map();
   const document = { createTextNode: textContent => ({ textContent }), createElement: () => new Element(), getElementById(id) {
     if (!nodes.has(id)) nodes.set(id, new Element());
@@ -56,6 +58,7 @@ function setup() {
   }};
   class Element {
     children = [];
+    get childElementCount() { return this.children.length; }
     dataset = {};
     classList = { toggle() {}, add() {}, remove() {}, contains: () => true };
     appendChild(child) { this.children.push(child); }
@@ -79,8 +82,10 @@ function setup() {
   return runInNewContext(source.slice(source.indexOf('let view3dEnabled'), source.indexOf('view3dEnabled = diorama.init()')) + `
     state = gameState;
     view3dEnabled = true;
-    ({ $, document, state, showGameOver, renderHud, renderActionDock, renderCharacterPicker, renderTradeLists, openModal, closeModal, diorama })
-  `, { ...engine, document, HTMLElement: Element, gameState: state, diorama,
+    ({ $, document, state, beginRoll, postChatMessage, showGameOver, renderHud, renderActionDock, renderCharacterPicker, renderTradeLists, openModal, closeModal, diorama })
+  `, { ...engine, ...roundView, toastPolicy,
+    window: { matchMedia: () => ({ matches: narrow }), setTimeout() {} },
+    document, HTMLElement: Element, gameState: state, diorama,
     loadGameSnapshot: () => null, loadUnlockedTrophies: () => new Set(), TROPHY_DEFS: [], audio: { setSeason() {}, playClick() {}, playVoice() {} },
     turntable: { ready: true, setVisible() {}, showCharacter() {} } });
 }
@@ -442,4 +447,35 @@ test('a failed recording still allows synth music', async t => {
   await new Promise(setImmediate);
   window.tick();
   assert.ok(played.includes('synth'));
+});
+
+test('phone chatter keeps suppressed lines in the sidebar', () => {
+  const { $, state, beginRoll, postChatMessage } = setup(true);
+  const post = text => postChatMessage({ charId: 'wise-owl', name: 'Owl', text });
+  post('first');
+  post('second');
+  assert.equal($('banter-toast-stack').childElementCount, 1);
+  beginRoll();
+  assert.equal($('banter-toast-stack').childElementCount, 0);
+  post('rolling');
+  assert.equal($('banter-toast-stack').childElementCount, 0);
+  state.phase = 'event';
+  post('result');
+  assert.equal($('banter-toast-stack').childElementCount, 0);
+  assert.equal($('chat-list').childElementCount, 4);
+});
+
+test('round one shows one objective and a warning before focusing the risky card', () => {
+  const { $, state, renderActionDock } = setup();
+  state.eventDeck = [engine.EVENT_TEMPLATES.find(e => e.id === 'frost')];
+  state.nursery[0].fruitId = 'olive';
+  renderActionDock();
+  assert.equal($('nursery-label').textContent, '');
+  const strip = $('turn-risk-strip');
+  assert.match(strip.children[0].textContent, /Hard Frost/);
+  assert.equal(strip.children[1].textContent, roundView.objective(state));
+  const button = $('nursery-group').children[0];
+  assert.equal(button.children[1].children[2].textContent, 'Hard Frost on 4');
+  button.focus();
+  assert.match(strip.children[0].textContent, /threatens 1 Olive/);
 });

@@ -140,6 +140,8 @@ html, body {
 .hidden { display: none !important; }
 .start-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
+#btn-settings { display: none; }
+
 .topbar-controls {
   display: flex;
   gap: 6px;
@@ -947,7 +949,16 @@ html, body {
   font-size: 1.1rem;
   letter-spacing: .04em;
 }
+.event-verdict.boom {
+  background: linear-gradient(#ffeb93, #ffb527);
+  color: #492900;
+}
+@keyframes verdict-pop {
+  from { opacity: 0; transform: scale(.8); }
+  70% { transform: scale(1.05); }
+}
 @media (prefers-reduced-motion: no-preference) {
+  .event-banner.visible .event-verdict.boom { animation: verdict-pop 280ms ease-out; }
   .event-banner.visible .event-verdict.hit { animation: verdict-shake 320ms ease-out; }
 }
 @keyframes verdict-shake {
@@ -957,10 +968,17 @@ html, body {
 
 .event-rule img { width: 26px; height: 26px; object-fit: contain; vertical-align: middle; }
 .event-rule { text-align: center; font-weight: 800; margin-bottom: 6px; }
+#event-summary {
+  text-align: center;
+  font-size: .85rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 6px;
+}
 .event-rows { display: grid; gap: 3px; font-size: .84rem; }
 .event-row {
   display: grid;
-  grid-template-columns: 26px 1fr 26px 38px 5ch;
+  grid-template-columns: 26px minmax(0, 1fr) 26px 38px auto;
   align-items: center;
   gap: 5px;
   padding: 2px 8px;
@@ -1154,6 +1172,8 @@ html, body {
   object-fit: contain;
 }
 
+.sapling-risk { font-size: .74rem; font-weight: 700; color: #246831; }
+.sapling-risk.hazard { color: #93251f; }
 .sapling-meta { display: flex; flex-direction: column; }
 .sapling-name { font-weight: 800; font-size: 0.85rem; }
 .sapling-yield { font-size: 0.74rem; color: var(--ink-soft); }
@@ -1795,6 +1815,36 @@ html, body {
 }
 
 @media (max-width: 640px) {
+  .topbar { padding: 6px 10px; gap: 6px; }
+  .brand-group { flex: 1; min-width: 0; gap: 6px; }
+  .brand-title { font-size: 1rem; }
+  .brand-sub { font-size: .72rem; }
+  .hud-pills { order: 2; flex-basis: 100%; gap: 4px; }
+  .hud-pill { font-size: .75rem; padding: 3px 7px; }
+  #btn-settings { display: block; min-height: 44px; }
+  #btn-settings[aria-expanded="false"] + .topbar-controls { display: none; }
+  .topbar-controls { flex-basis: 100%; }
+  .topbar-controls .btn { flex: 1 0 44%; }
+  .cam3d-btn, #event-details summary { min-height: 44px; }
+  .dock-row > :first-child { width: 100%; }
+  .nursery-group {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 5px;
+  }
+  .sapling-card {
+    flex-direction: column;
+    gap: 3px;
+    text-align: center;
+    padding: 5px 2px;
+    overflow-wrap: anywhere;
+  }
+  .sapling-name { font-size: .78rem; }
+  .turn-risk-strip { gap: 4px; }
+  .float-pop { width: max-content; max-width: 95%; font-size: 1.05rem; text-align: center; }
+  .event-row { gap: 3px; padding-inline: 4px; overflow-wrap: anywhere; }
+  .event-row strong:last-child { max-width: 9ch; }
   .insurance-badge {
     white-space: normal;
     text-align: center;

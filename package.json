@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Oh! My Orchard! — Living 2.5D cozy orchard-builder and weather/risk strategy browser game for icf.games.",
   "scripts": {
-    "test": "node --test tests/engine.test.mjs tests/layout.test.mjs tests/stage-dressing.test.mjs tests/graphics.test.mjs tests/audio-manifest.test.mjs tests/little-sprouts.test.mjs tests/event-card.test.mjs tests/rc5.test.mjs",
+    "test": "node --test tests/engine.test.mjs tests/layout.test.mjs tests/stage-dressing.test.mjs tests/graphics.test.mjs tests/audio-manifest.test.mjs tests/little-sprouts.test.mjs tests/event-card.test.mjs tests/rc5.test.mjs tests/rc7.test.mjs",
     "build:bunny": "python3 scripts/bunny-portrait.py",
     "build": "node scripts/build.mjs",
     "check": "npm test && npm run build"
