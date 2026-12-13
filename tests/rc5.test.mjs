@@ -262,7 +262,7 @@ for (const [screen, start, end] of [
 ]) {
   test(screen + ' shows the tie rule', () => {
     const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8').split(start)[1].split(end)[0];
-    assert.match(html, /Most money wins a tie/);
+    assert.match(html, /Ties: most money, then most groves, then most structures, then a shared crown/);
   });
 }
 

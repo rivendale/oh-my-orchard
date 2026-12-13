@@ -5,7 +5,14 @@
  * while reflecting actual traded fruit and avoiding adjacent repeated replies.
  */
 
-import { CHAR_BY_ID, FRUIT_BY_ID, effectiveYieldForFruit } from './engine.js';
+import { CHAR_BY_ID, FRUIT_BY_ID, effectiveYieldForFruit, makeRng } from './engine.js';
+
+// Chatter may restart on resume without advancing the match's dice or AI.
+const chatterStreams = new WeakMap();
+function chatterRng(state) {
+  if (!chatterStreams.has(state)) chatterStreams.set(state, makeRng(state.seed ^ 0x43484154));
+  return chatterStreams.get(state);
+}
 
 export const PLAYER_EMOJIS = [
   { id: 'wave',   emoji: '👋', label: 'Hey!',      bubble: '👋 Howdy, neighbors!' },
@@ -146,7 +153,7 @@ function getAiPlayers(state) {
 export function generateRoundBanter(state, outcome, recentTexts = []) {
   const ais = getAiPlayers(state);
   if (ais.length === 0) return [];
-  const rng = state._rng || Math.random;
+  const rng = chatterRng(state);
   const avoid = new Set(recentTexts.slice(0, 6));
   const { event, results } = outcome;
   const lines = [];
@@ -236,7 +243,7 @@ export function generateTradeBanter(ai, giveFruitId, wantFruitId) {
 export function generateEmojiReply(state, emojiId) {
   const ais = getAiPlayers(state);
   if (ais.length === 0) return null;
-  const rng = state._rng || Math.random;
+  const rng = chatterRng(state);
   const human = state.players[0];
 
   // Special smart trade-match reaction when player clicks 🤝 Trade?
@@ -286,7 +293,7 @@ export function generateEmojiReply(state, emojiId) {
 export function generateActionBanter(state, actionType) {
   const ais = getAiPlayers(state);
   if (ais.length === 0) return null;
-  const rng = state._rng || Math.random;
+  const rng = chatterRng(state);
   const ai = pick(ais, rng);
   const v = CHAR_VOICE[ai.charId];
   if (actionType === 'buy_insurance') {

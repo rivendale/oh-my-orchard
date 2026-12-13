@@ -99,7 +99,7 @@ test('shared beds, contact shadows and instancing survive season and occupancy c
   watch(hazardRing.geometry);
   watch(hazardRing.material);
   d.plotEntries.set(0, {group, hazardRing, groveId: 1, fruitId: 'pear'});
-  await d.syncState({groves: [{slot: 0, id: 1, fruitId: 'pear'}], threatenedFruit: 'pear'});
+  await d.syncState({groves: [{slot: 0, id: 1, fruitId: 'pear'}], threatenedIds: new Set([1])});
   assert.ok(hazardRing.visible && !first.stake.visible && first.contact.visible);
   assert.equal(first.contact.material, d.farmerContact.material);
   assert.equal(first.contact.material.depthWrite, false);
@@ -117,4 +117,21 @@ test('shared beds, contact shadows and instancing survive season and occupancy c
   watch(d.scene.background);
   d.dispose();
   assert.ok([...watched.values()].every(n => n === 1));
+});
+
+for (const key of ['farmerContact', 'seasonId']) test('M13 Sprouts borrows ' + key, () => {
+  const d = Object.assign(new stage.Orchard3DDiorama(null), {
+    ready: true, enabled: true, scene: new THREE.Scene(), seasonId: 'winter',
+    plotsGroup: new THREE.Group(), structsGroup: new THREE.Group(), farmerContact: new THREE.Mesh(),
+    setEnabled() {}, setCameraPreset() {}, resize() {}, setSeason(id) { this.seasonId = id; },
+  });
+  d.structsGroup.visible = false;
+  const plot = d.sproutPlot(() => {});
+  d.updateSprouts(0);
+  if (key === 'seasonId') assert.equal(d.seasonId, 'spring');
+  else assert.equal(d.farmerContact.visible, false);
+  plot.close();
+  assert.equal(d.seasonId, 'winter');
+  assert.equal(d.farmerContact.visible, true);
+  assert.equal(d.structsGroup.visible, false);
 });

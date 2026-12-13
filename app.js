@@ -50,7 +50,6 @@ import {
   saveUnlockedTrophies,
   saveGameSnapshot,
   loadGameSnapshot,
-  clearGameSnapshot,
 } from './trophies.js';
 import { openSprouts } from './little-sprouts.js';
 import { OrchardAudio } from './audio.js';
@@ -113,6 +112,10 @@ function scheduleTimer(fn, ms) {
 }
 
 function clearPendingTimers() {
+  window.clearTimeout(floatDrainTimer);
+  floatDrainTimer = null;
+  floatQueue.length = 0;
+  $('float-layer').replaceChildren();
   for (const id of activeTimers) window.clearTimeout(id);
   activeTimers = [];
   if (diceRafId !== null) {
@@ -228,6 +231,10 @@ function openModal(modalId, opener = null) {
 function closeModal(modalId, { restoreFocus = true } = {}) {
   const backdrop = $(modalId);
   if (!backdrop) return;
+  if (modalId === 'reel-modal') {
+    $('reel-video').pause();
+    applyWeatherTheme(state?.currentEvent?.id ?? 'calm');
+  }
   const entry = modalStack.find((m) => m.id === modalId);
   modalStack = modalStack.filter((m) => m.id !== modalId);
   backdrop.classList.add('hidden');
@@ -303,11 +310,7 @@ function checkAndUnlockTrophies() {
 
 function persistLiveGame() {
   if (!state) return;
-  if (state.phase === 'gameover') {
-    clearGameSnapshot();
-    return;
-  }
-  saveGameSnapshot(serializeState(state));
+  $('save-warning').hidden = saveGameSnapshot(serializeState(state));
 }
 
 function refreshResumeButton() {
@@ -496,6 +499,10 @@ function animate3DDiceRoll({ targetFace, bannerText, onLanded, onComplete }) {
 
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
   const durationMs = reducedMotion ? 260 : 1280;
+  const finalFace = `rotateX(${end.x}deg) rotateY(${end.y}deg) rotateZ(0deg)`;
+  // Opacity on the cube would flatten its six faces. Fade the wrapper instead.
+  wrap.style.opacity = reducedMotion ? '0' : '1';
+  if (reducedMotion) cube.style.transform = finalFace;
   const startTs = performance.now();
   if (!isRolling) beginRoll();
   audio.playDiceRoll(durationMs);
@@ -517,7 +524,8 @@ function animate3DDiceRoll({ targetFace, bannerText, onLanded, onComplete }) {
     const scale = 1 + (bounce / 92) * 0.14;
 
     wrap.style.transform = `translate3d(${driftX.toFixed(1)}px, ${(-bounce).toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
-    cube.style.transform = `rotateX(${rx.toFixed(1)}deg) rotateY(${ry.toFixed(1)}deg) rotateZ(${rz.toFixed(1)}deg)`;
+    if (reducedMotion) wrap.style.opacity = String(t);
+    else cube.style.transform = `rotateX(${rx.toFixed(1)}deg) rotateY(${ry.toFixed(1)}deg) rotateZ(${rz.toFixed(1)}deg)`;
 
     const shScale = Math.max(0.48, 1 - (bounce / 130));
     shadow.style.transform = `translateX(${(driftX * 0.85).toFixed(1)}px) scale(${shScale.toFixed(2)})`;
@@ -530,7 +538,7 @@ function animate3DDiceRoll({ targetFace, bannerText, onLanded, onComplete }) {
 
     diceRafId = null;
     wrap.style.transform = 'translate3d(0, 0, 0) scale(1)';
-    cube.style.transform = `rotateX(${end.x}deg) rotateY(${end.y}deg) rotateZ(0deg)`;
+    cube.style.transform = finalFace;
     shadow.style.transform = 'scale(1)';
     shadow.style.opacity = '0.85';
 
@@ -576,6 +584,7 @@ function renderCharacterPicker() {
       audio.playVoice(ch.id, { force: true });
       renderCharacterPicker();
     });
+    btn.setAttribute('aria-pressed', String(ch.id === selectedCharId));
     btn.dataset.pickerKey = ch.id;
     grid.appendChild(btn);
     if (gridFocus === btn.dataset.pickerKey) btn.focus();
@@ -594,7 +603,6 @@ function renderCharacterPicker() {
 
 function startSprouts() {
   closeModal('start-modal', { restoreFocus: false });
-  audio.unlock();
   openSprouts(diorama, audio, () => openModal('start-modal'));
 }
 
@@ -672,6 +680,11 @@ function resumeSavedGame() {
 
   persistLiveGame();
   renderAll();
+  if (state.phase === 'gameover') {
+    checkAndUnlockTrophies();
+    showGameOver();
+    return;
+  }
   showFloat(`💾 Welcome back to Round ${state.round}!`);
 }
 
@@ -754,9 +767,11 @@ function renderHud() {
       const prefix = offset === 0 && idx === 0 ? `This rd (R${rNum})` : idx === 0 ? `Next (R${rNum})` : `R${rNum}`;
       return `${prefix}: ${e.icon} ${e.name}${e.num ? ` #${e.num}` : ''}`;
     });
+    const usual = human.structures.includes('weather-vane') ? 3 : 2;
+    if (!state.targets.endless && forecast.length < usual) parts.push('Deck reshuffles soon');
     $('hud-forecast').textContent = parts.join(' · ');
   } else {
-    $('hud-forecast').textContent = 'Forecast: Deck Reshuffling';
+    $('hud-forecast').textContent = 'Deck reshuffles soon: no forecast';
   }
 
   $('insurance-badge').textContent = `🛡️ Orchard Insured This Round ($5 policy · Bank pays +$${stormUnit}/lost grove)`;
@@ -820,9 +835,10 @@ function renderTurnRiskStrip(preview = null) {
         ? ` (capped at -$${exp.cashCappedPenalty} available cash)`
         : '';
       const scareText = exp.protectedByScarecrow ? ` · 🌾 1 saved by Scarecrow` : '';
+      const insurance = extraFruitId ? 'Uninsured if planted this turn' : `Insured pays +$${exp.insuredPayout}`;
       const txt =
         `⚠️ ${previewTag}This rd: ${resolvingEv.icon} ${resolvingEv.name} (roll #${exp.rollNum}) threatens ${exp.exposedCount} ${exp.fruitName} grove${exp.exposedCount > 1 ? 's' : ''}` +
-        ` ($${exp.incomeAtRisk}/rd income · -$${exp.nominalPenalty} penalty${capText}${scareText} · Insured pays +$${exp.insuredPayout})`;
+        ` ($${exp.incomeAtRisk}/rd income · -$${exp.nominalPenalty} penalty${capText}${scareText} · ${insurance})`;
       strip.appendChild(el('span', '', txt));
     } else if (exp.protectedByScarecrow > 0) {
       strip.classList.add('safe');
@@ -962,7 +978,7 @@ function renderFarmStand() {
   box.appendChild(foot);
 }
 
-function renderOrchardPlots() {
+function renderOrchardPlots(threatenedIds) {
   const human = state.players[0];
   const layer = $('plots-layer');
   const needsExpanded = state.pace === 'grand' || state.pace === 'endless' || human.groves.length > 12;
@@ -980,14 +996,11 @@ function renderOrchardPlots() {
     }
   }
 
-  const resolvingEv = state.mode === 'living' && state.phase === 'action' ? getResolvingForecastEvent(state) : null;
-  const threatenedFruit = resolvingEv && resolvingEv.kind === 'disaster' ? resolvingEv.fruit : null;
-
   const cols = 4;
   for (let slot = 0; slot < plotCount; slot++) {
     const rowIdx = Math.floor(slot / cols);
     const grove = slotMap.get(slot);
-    const isThreatened = Boolean(grove && threatenedFruit && grove.fruitId === threatenedFruit);
+    const isThreatened = grove && threatenedIds.has(grove.id);
     const plot = el('div', `farm-plot row-${rowIdx}${grove ? ' planted' : ''}${isThreatened ? ' threatened' : ''}`);
     if (grove) {
       const fruit = FRUIT_BY_ID[grove.fruitId];
@@ -1037,7 +1050,7 @@ function renderActionDock() {
 
   $('nursery-label').textContent = isRound1 ? ''
     : state.mode === 'classic'
-      ? 'Classic Manual Mode — Buy Top Orchard Card ($5) to Roll Season Die'
+      ? 'Blind events · Buy a card, insure or work'
       : `${season.icon} ${season.name}: ${season.bonus} · Pick 1 Main Action to Roll Season Die`;
 
   const nurseryEl = $('nursery-group');
@@ -1163,20 +1176,23 @@ function renderAll() {
   renderHud();
   renderStructuresYard();
   renderFarmStand();
-  renderOrchardPlots();
+  const human = state.players[0];
+  const event = state.phase === 'action' ? getResolvingForecastEvent(state) : null;
+  const exposure = getEventExposure(state, human, event);
+  // Resolution saves the first matching grove in planting order.
+  const threatenedIds = new Set(human.groves.filter(g => g.fruitId === exposure.fruitId)
+    .slice(exposure.protectedByScarecrow).map(g => g.id));
+  renderOrchardPlots(threatenedIds);
   renderActionDock();
   renderRivalsAndLog();
   if (state && diorama.ready) {
-    const human = state.players[0];
-    const resolvingEv = state.mode === 'living' && state.phase === 'action' ? getResolvingForecastEvent(state) : null;
-    const threatenedFruit = resolvingEv && resolvingEv.kind === 'disaster' ? resolvingEv.fruit : null;
     const expanded = state.pace === 'grand' || state.pace === 'endless' || human.groves.length > 12;
     diorama.syncState({
       charId: human.charId,
       groves: human.groves,
       structures: human.structures || [],
       endless: Boolean(state.targets.endless),
-      threatenedFruit,
+      threatenedIds,
       expanded,
       lastPlantedId,
     });
@@ -1196,7 +1212,7 @@ function structurePaybackNote(s, human) {
     return `Right now: +$${favCount}/rd (+$${favCount * 2} on Sunny Day) · ~${rds} rounds base payback.`;
   }
   if (s.id === 'weather-vane') {
-    return '3-round forecast + $1 every time you dodge a storm (~5/6 storm rounds).';
+    return 'Earn $1 whenever your storm roll misses.';
   }
   if (s.id === 'scarecrow') {
     const unit = getStormUnit(state);
@@ -1303,9 +1319,10 @@ function openInventoryModal(opener = null) {
     const capText = exp.cashCappedPenalty < exp.nominalPenalty
       ? ` (capped at $${exp.cashCappedPenalty} available cash)`
       : '';
+    const impact = human.insured ? `Insured claim +$${exp.insuredPayout}` : `-$${exp.nominalPenalty} penalty${capText}`;
     $('inventory-exposure-note').textContent =
       exp.exposedCount > 0
-        ? `This round (${resolvingEv.name} #${exp.rollNum}): ${exp.exposedCount} ${exp.fruitName} grove(s) exposed · -$${exp.nominalPenalty} penalty${capText}${exp.protectedByScarecrow ? ' · 1 saved by Scarecrow' : ''}.`
+        ? `This round (${resolvingEv.name} #${exp.rollNum}): ${exp.exposedCount} ${exp.fruitName} grove(s) exposed · ${impact}${exp.protectedByScarecrow ? ' · 1 saved by Scarecrow' : ''}.`
         : `This round (${resolvingEv.name} #${exp.rollNum}): 0 exposed ${exp.fruitName} groves.`;
   } else {
     $('inventory-exposure-note').textContent =
@@ -1614,7 +1631,7 @@ function handleHumanAction(action) {
           };
         }
         if (event.id === 'sunny') {
-          return { text: `${DIE_GLYPHS[face]} Rolled ${face} — 2× DOUBLE HARVEST!`, tone: 'boom' };
+          return { text: `${DIE_GLYPHS[face]} Rolled ${face} — ${humanRes.receipt.sunnyBonus ? '2× DOUBLE HARVEST' : 'SUNNY DAY'}!`, tone: 'boom' };
         }
         return { text: `${DIE_GLYPHS[face]} Rolled ${face} — SAFE! Storm Dodged!`, tone: 'safe' };
       },
@@ -1655,7 +1672,7 @@ function presentEventOutcome(outcome) {
   const badge = $('event-verdict');
   badge.className = `event-verdict ${tone}`;
   badge.textContent = text;
-  if (tone !== 'boom') audio.playReaction(humanRes.charId, tone);
+  audio.playReaction(humanRes.charId, tone === 'boom' ? 'safe' : tone);
   $('event-title').textContent = `Round ${outcome.round} · ${event.name}`;
   $('event-details').open = false;
   const activeDesc = renderEventRule(event, humanRes.receipt.stormUnit);
@@ -1714,8 +1731,7 @@ function presentEventOutcome(outcome) {
   }
 
   if (winnerId) {
-    clearGameSnapshot();
-    audio.playWin();
+    if (state.winnerIds.includes(state.players[0].id)) audio.playWin();
     const activeState = state;
     scheduleTimer(() => {
       if (state !== activeState) return;
@@ -1915,16 +1931,16 @@ function wireEvents() {
     if (isRolling) return;
     openWeatherReel(e.currentTarget);
   });
+  $('reel-modal').addEventListener('click', e => {
+    if (e.target === e.currentTarget) closeModal('reel-modal');
+  });
   $('btn-close-reel').addEventListener('click', () => {
     audio.playClick();
     closeModal('reel-modal');
-    $('reel-video').pause();
-    if (!state || state.phase === 'action') applyWeatherTheme('calm');
   });
   $('btn-test-dice').addEventListener('click', () => {
     if (isRolling) return;
     closeModal('reel-modal', { restoreFocus: false });
-    $('reel-video').pause();
     const roll = 1 + Math.floor(Math.random() * 6);
     animate3DDiceRoll({
       targetFace: roll,
@@ -1982,7 +1998,7 @@ function wireEvents() {
   });
 
   $('btn-next-round').addEventListener('click', () => {
-    if (!state || state.phase === 'gameover' || anyModalOpen()) return;
+    if (!state || state.phase !== 'event' || isRolling || anyModalOpen()) return;
     audio.playClick();
     $('event-video').pause();
     advanceToNextRound(state);
@@ -2005,11 +2021,7 @@ function wireEvents() {
 
     if (e.key === 'Escape' && openId) {
       e.preventDefault();
-      if (openId === 'reel-modal') {
-        $('reel-video').pause();
-        closeModal('reel-modal');
-        if (!state || state.phase === 'action') applyWeatherTheme('calm');
-      } else if (openId === 'start-modal') {
+      if (openId === 'start-modal') {
         if (state) {
           closeModal('start-modal');
           if (state.phase === 'gameover') openModal('gameover-modal');

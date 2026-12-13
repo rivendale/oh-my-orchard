@@ -125,8 +125,8 @@ export const STRUCTURES = [
     name: 'Weather Vane',
     icon: '🐓',
     cost: 16,
-    short: '3-round forecast + $1 storm dodge bonus',
-    desc: 'Reveals 3 upcoming rounds in the Almanac and awards +$1 whenever you dodge a storm.',
+    short: '3-round forecast + $1 per missed storm roll',
+    desc: 'See this round and the next two events in the forecast.',
   },
   {
     id: 'scarecrow',
@@ -134,7 +134,7 @@ export const STRUCTURES = [
     icon: '🌾',
     cost: 20,
     short: 'Auto-shields 1 grove per storm',
-    desc: 'Saves 1 matching grove automatically if a disaster hits your orchard (no penalty!).',
+    desc: 'Protects one matching grove from each direct hit.',
   },
 ];
 
@@ -343,10 +343,11 @@ export function getOrchardSummary(player, state = null, resolvingEvent = null) {
   for (const g of player.groves) {
     if (Object.hasOwn(counts, g.fruitId)) counts[g.fruitId] += 1;
   }
+  const exposure = resolvingEvent && state ? getEventExposure(state, player, resolvingEvent) : null;
   const rows = FRUITS.map((f) => {
     const count = counts[f.id];
     const unitYield = effectiveYieldForFruit(player, f.id);
-    const isThreatened = Boolean(resolvingEvent && resolvingEvent.kind === 'disaster' && resolvingEvent.fruit === f.id && count > 0);
+    const isThreatened = exposure?.fruitId === f.id && exposure.exposedCount > 0;
     return {
       fruitId: f.id,
       num: f.num,
@@ -360,7 +361,6 @@ export function getOrchardSummary(player, state = null, resolvingEvent = null) {
     };
   });
   const harvest = calcHarvestIncome(player);
-  const exposure = resolvingEvent && state ? getEventExposure(state, player, resolvingEvent) : null;
   return {
     totalGroves: player.groves.length,
     ordinaryIncome: harvest.ordinaryOrchard,
@@ -1013,6 +1013,19 @@ export function formatReceiptLine(r) {
   return `${parts.join(' ')} = $${r.bucksAfter}`;
 }
 
+function compareOrchards(a, b) {
+  return b.bucks - a.bucks ||
+    b.groves.length - a.groves.length ||
+    (b.structures?.length || 0) - (a.structures?.length || 0);
+}
+
+function matchFinish({ players, targets }) {
+  const qualified = players.filter(p => p.groves.length >= targets.groves && p.bucks >= targets.bucks)
+    .sort(compareOrchards);
+  const coWinners = qualified.filter(p => compareOrchards(p, qualified[0]) === 0);
+  return { qualified, coWinners };
+}
+
 /**
  * Computes unambiguous standings for game-over and leaderboard displays (OMO-09 / OMO-004).
  * Actual winner(s) ALWAYS rank #1, never displaced by a non-qualifying cash leader.
@@ -1034,11 +1047,7 @@ export function getMatchStandings(state) {
   rows.sort((a, b) => {
     if (a.isWinner !== b.isWinner) return a.isWinner ? -1 : 1;
     if (a.qualified !== b.qualified) return a.qualified ? -1 : 1;
-    return (
-      b.player.bucks - a.player.bucks ||
-      b.player.groves.length - a.player.groves.length ||
-      (b.player.structures?.length || 0) - (a.player.structures?.length || 0)
-    );
+    return compareOrchards(a.player, b.player);
   });
 
   // co-winners share first place; everyone after them ranks by position (#8 third read, point 3)
@@ -1223,23 +1232,9 @@ export function resolveRound(state) {
     }
     state.phase = 'event';
   } else {
-    const qualified = state.players.filter(
-      (p) => p.groves.length >= state.targets.groves && p.bucks >= state.targets.bucks,
-    );
+    const { qualified, coWinners } = matchFinish(state);
     if (qualified.length > 0) {
-      qualified.sort(
-        (a, b) =>
-          b.bucks - a.bucks ||
-          b.groves.length - a.groves.length ||
-          (b.structures?.length || 0) - (a.structures?.length || 0),
-      );
       const top = qualified[0];
-      const coWinners = qualified.filter(
-        (p) =>
-          p.bucks === top.bucks &&
-          p.groves.length === top.groves.length &&
-          (p.structures?.length || 0) === (top.structures?.length || 0),
-      );
       state.winnerId = top.id;
       state.winnerIds = coWinners.map((p) => p.id);
       if (qualified.length > 1) {
@@ -1323,8 +1318,8 @@ export function deserializeState(snap) {
 
   const round = Number(snap.round);
   if (!Number.isInteger(round) || round < 1 || round > 100000) return null;
-  const phase = snap.phase === 'event' ? 'event' : snap.phase === 'action' ? 'action' : null;
-  if (!phase) return null;
+  const phase = snap.phase;
+  if (!['action', 'event', 'gameover'].includes(phase)) return null;
 
   const mode = snap.mode === 'classic' ? 'classic' : 'living';
   const pace = ['sprint', 'standard', 'grand', 'endless'].includes(snap.pace) ? snap.pace : 'sprint';
@@ -1472,6 +1467,13 @@ export function deserializeState(snap) {
     farmStand,
     _rng: rng,
   };
+  if (phase === 'gameover') {
+    // Recompute winners from validated players instead of trusting saved IDs.
+    const { coWinners } = matchFinish(restored);
+    if (!coWinners.length) return null;
+    restored.winnerIds = coWinners.map(p => p.id);
+    restored.winnerId = restored.winnerIds[0];
+  }
   if (endless && !restored.farmStand) {
     restored.farmStand = initFarmStand(restored);
   }
