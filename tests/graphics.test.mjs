@@ -381,3 +381,18 @@ test('the sampler on a DPR 2 display walks down to ratio 1 and stops there', () 
     globalThis.devicePixelRatio = before;
   }
 });
+
+test('O14 only sustained slow frames at the floor offer lighter view once', () => {
+  const d = new stage.Orchard3DDiorama(null);
+  d.tier = 3;
+  d.renderer = { getPixelRatio: () => .75 };
+  let offers = 0, now = 0;
+  d.onSlowFrames = () => offers++;
+  d._sampleFrame(now);
+  for (const ms of [32, 16, 32]) {
+    for (let i = 0; i < 120; i++) d._sampleFrame(now += ms);
+    assert.equal(offers, 0);
+  }
+  for (let i = 0; i < 480; i++) d._sampleFrame(now += 32);
+  assert.equal(offers, 1);
+});

@@ -86,6 +86,7 @@ let lastEmojiSentAt = 0;
 let unlockedTrophies = loadUnlockedTrophies();
 let modalStack = []; // [{ id, opener }]
 let floatQueue = [];
+const trophyNotices = [];
 let floatDrainTimer = null;
 
 const DIE_GLYPHS = ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
@@ -115,6 +116,7 @@ function clearPendingTimers() {
   window.clearTimeout(floatDrainTimer);
   floatDrainTimer = null;
   floatQueue.length = 0;
+  trophyNotices.length = 0;
   $('float-layer').replaceChildren();
   for (const id of activeTimers) window.clearTimeout(id);
   activeTimers = [];
@@ -305,7 +307,7 @@ function checkAndUnlockTrophies() {
     unlockedTrophies.add(id);
     const def = TROPHY_BY_ID[id];
     if (def) {
-      showFloat(`🏆 Trophy: ${def.icon} ${def.name}!`);
+      trophyNotices.push(`🏆 Trophy: ${def.icon} ${def.name}!`);
     }
   }
   saveUnlockedTrophies(unlockedTrophies);
@@ -325,7 +327,9 @@ function refreshResumeButton() {
     const modeTag = restored.targets.endless ? 'Endless' : `R${restored.round}`;
     btn.textContent = restored.phase === 'gameover'
       ? `🏆 View Last Result · ${p0.name} (${modeTag})`
-      : `💾 Resume ${p0.name} (${modeTag} · $${p0.bucks} · ${p0.groves.length}🌳)`;
+      : restored.phase === 'event'
+        ? `💾 Start Round ${restored.round + 1} · ${p0.name} ($${p0.bucks})`
+        : `💾 Resume ${p0.name} (${modeTag} · $${p0.bucks} · ${p0.groves.length}🌳)`;
     btn.classList.remove('hidden');
   } else {
     btn.classList.add('hidden');
@@ -721,6 +725,12 @@ function renderRoundStrip(history) {
   strip.append(trend);
 }
 
+function stormFreeRound() {
+  if (state.mode !== 'living') return false;
+  const event = state.phase === 'action' ? getResolvingForecastEvent(state) : state.currentEvent;
+  return event?.kind === 'boom';
+}
+
 function renderHud() {
   renderRoundStrip(state.roundHistory);
   const human = state.players[0];
@@ -782,7 +792,9 @@ function renderHud() {
     $('hud-forecast').textContent = 'Deck reshuffles soon: no forecast';
   }
 
-  $('insurance-badge').textContent = `🛡️ Orchard Insured This Round ($5 policy · Bank pays +$${stormUnit}/lost grove)`;
+  $('insurance-badge').textContent = human.insured && stormFreeRound()
+    ? '🛡️ Insured · Pays nothing this round'
+    : `🛡️ Orchard Insured This Round ($5 policy · Bank pays +$${stormUnit}/lost grove)`;
   $('insurance-dome').classList.toggle('active', Boolean(human.insured));
   updateTrophyBadge();
 }
@@ -835,7 +847,7 @@ function renderTurnRiskStrip(preview = null) {
     const extraFruitId = preview?.fruitId || null;
     const exp = preview?.exposure ?? getEventExposure(state, human, resolvingEv);
     const nextIncome = ordinary + (extraFruitId ? effectiveYieldForFruit(human, extraFruitId) : 0);
-    const previewTag = extraFruitId ? `If planting ${FRUIT_BY_ID[extraFruitId].name}: ` : '';
+    const previewTag = extraFruitId ? `If planting ${FRUIT_BY_ID[extraFruitId].name}: ` : 'Current groves · ';
 
     if (exp.exposedCount > 0) {
       strip.classList.add('hazard');
@@ -870,13 +882,17 @@ function renderTurnRiskStrip(preview = null) {
   } else if (resolvingEv.id === 'sunny') {
     strip.classList.add('boom');
     const extraFruitId = preview?.fruitId || null;
-    const nextOrdinary = ordinary + (extraFruitId ? effectiveYieldForFruit(human, extraFruitId) : 0);
+    const projected = extraFruitId ? { ...human, groves: [...human.groves, { fruitId: extraFruitId }] } : human;
+    const season = getCalendarSeason(state.round);
+    const pay = calcHarvestIncome(projected, { doubleHarvest: true, isBoom: true, seasonId: season.id });
+    const bonus = pay.summerBonus + pay.autumnBonus;
+    const adjustment = bonus ? ` + $${bonus} ${season.name}` : '';
     const previewTag = extraFruitId ? `If planting ${FRUIT_BY_ID[extraFruitId].name}: ` : '';
     strip.appendChild(
       el(
         'span',
         '',
-        `☀️ ${previewTag}This rd: Sunny Day! Doubles orchard harvest ($${nextOrdinary} → +$${nextOrdinary * 2}; Extra Work stays +$5). No storm risk.`,
+        `☀️ ${previewTag}This rd: Sunny Day! Doubles orchard harvest ($${pay.ordinaryOrchard} × 2${adjustment} = $${pay.total} harvest; Extra Work stays +$5). No storm risk.`,
       ),
     );
   } else {
@@ -1116,13 +1132,16 @@ function renderActionDock() {
   $('btn-build').textContent = `🏡 Build (${ownedStructs.length}/3)`;
   $('btn-build').disabled = !canAct || !canBuildAny;
   const insurance = $('btn-insure');
-  const payout = `+$${getStormUnit(state)}/lost grove`;
+  const noStorm = stormFreeRound();
+  const payout = noStorm ? 'Pays nothing this round' : `+$${getStormUnit(state)}/lost grove`;
   insurance.disabled = !canAct || isRound1 || human.bucks < 5;
   if (human.insured) insurance.textContent = `🛡️ Insured · ${payout}`;
   else if (!canAct) insurance.textContent = '🛡️ Insurance · Action used';
   else if (isRound1) insurance.textContent = '🛡️ Insurance · Plant first';
   else if (human.bucks < 5) insurance.textContent = '🛡️ Insurance · Need $5';
-  else insurance.textContent = `🛡️ Insure ($5 · ${payout})`;
+  else if (noStorm) {
+    insurance.textContent = '🛡️ Insure ($5) · Pays nothing this round · Uses your main action';
+  } else insurance.textContent = `🛡️ Insure ($5 · ${payout})`;
   $('btn-work').disabled = !canAct || isRound1;
   const trade = $('btn-trade');
   trade.textContent = human.tradedThisRound ? '🤝 Traded ✓' : '🤝 Trade Stall (Free)';
@@ -1228,8 +1247,8 @@ function structurePaybackNote(s, human) {
     return 'Earn $1 whenever your storm roll misses.';
   }
   if (s.id === 'scarecrow') {
-    const unit = getStormUnit(state);
-    return `Saves 1 matching grove & $${unit} storm penalty on every direct hit automatically.`;
+    const winter = getStormUnit(state, 10);
+    return `Saves one matching grove and its penalty, including $${winter} in winter.`;
   }
   return '';
 }
@@ -1601,7 +1620,7 @@ function handleHumanAction(action) {
     if (cheer) postChatMessage({ ...cheer, isHuman: false, toast: true });
   } else if (action.type === 'buy_insurance') {
     audio.playShield();
-    showFloat(`🛡️ Insured (+$${getStormUnit(state)}/lost grove)!`);
+    showFloat(stormFreeRound() ? '🛡️ Insured · Pays nothing this round' : `🛡️ Insured (+$${getStormUnit(state)}/lost grove)!`);
     const line = generateActionBanter(state, 'buy_insurance');
     if (line) postChatMessage({ ...line, isHuman: false, toast: true });
   } else if (action.type === 'extra_work') {
@@ -1704,6 +1723,11 @@ function presentEventOutcome(outcome) {
     ? `🌾 10-Round Valley Fair #${milestone.fairNumber}! Leader: ${milestone.leaderName} (${milestone.leaderGroves} groves, $${milestone.leaderBucks}). ${activeDesc}`
     : activeDesc;
 
+  const { lostCount, lostFruit, eventDelta } = humanRes;
+  const impact = eventDelta > 0 ? `+$${eventDelta} insurance` : `−$${Math.abs(eventDelta)}`;
+  $('event-loss').textContent = lostCount && lostFruit
+    ? `Lost ${lostCount} ${FRUIT_BY_ID[lostFruit].name} grove${lostCount === 1 ? '' : 's'} to ${event.name} (${impact})`
+    : '';
   $('event-summary').textContent = shortReceipt(humanRes.receipt);
   const receiptEl = $('event-receipt');
   if (humanRes.receiptLine) {
@@ -1740,6 +1764,7 @@ function presentEventOutcome(outcome) {
   $('event-banner').classList.add('visible');
   $('event-banner').scrollTop = 0; // each round's result opens at its top; the scroll offset used to carry over
   checkAndUnlockTrophies();
+  $('event-trophies').textContent = trophyNotices.splice(0).join(' · ');
   persistLiveGame();
   renderAll();
 
@@ -1937,15 +1962,29 @@ function wireEvents() {
     $('btn-music').textContent = on ? '🎵 Music: ON' : '🎵 Music: OFF';
   });
 
-  $('btn-view3d').addEventListener('click', () => {
+  const viewKey = 'omo_board_view';
+  function setView(enabled) {
+    view3dEnabled = enabled;
+    diorama.setEnabled(enabled);
+    $('orchard-stage').classList.toggle('mode-3d', enabled);
+    $('btn-view3d').textContent = enabled ? '🧊 3D: ON' : '🖼️ 2.5D: ON';
+    $('btn-cam3d').classList.toggle('hidden', !enabled);
+  }
+  function chooseView(enabled) {
     if (!diorama.ready) return;
     audio.playClick();
-    view3dEnabled = !view3dEnabled;
-    diorama.setEnabled(view3dEnabled);
-    $('orchard-stage').classList.toggle('mode-3d', view3dEnabled);
-    $('btn-view3d').textContent = view3dEnabled ? '🧊 3D: ON' : '🖼️ 2.5D: ON';
-    $('btn-cam3d').classList.toggle('hidden', !view3dEnabled);
-  });
+    setView(enabled);
+    $('view-offer').classList.add('hidden');
+    diorama.onSlowFrames = undefined;
+    try { localStorage.setItem(viewKey, enabled ? '3d' : 'light'); } catch { /* session only */ }
+  }
+  let savedView;
+  try { savedView = localStorage.getItem(viewKey); } catch { /* storage disabled */ }
+  if (savedView === 'light') setView(false);
+  else if (savedView !== '3d') diorama.onSlowFrames = () => $('view-offer').classList.remove('hidden');
+  $('use-lighter').addEventListener('click', () => chooseView(false));
+  $('keep-3d').addEventListener('click', () => chooseView(true));
+  $('btn-view3d').addEventListener('click', () => chooseView(!view3dEnabled));
 
   $('btn-cam3d').addEventListener('click', () => {
     if (!diorama.ready) return;

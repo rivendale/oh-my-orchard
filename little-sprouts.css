@@ -187,3 +187,11 @@
 @media (prefers-reduced-motion: reduce) {
   .sprout-petal { animation: none; top: 4%; }
 }
+
+.sprout-pats {
+  position: relative;
+  display: block;
+  font: bold 28px/1 system-ui;
+  color: #fff9df;
+  pointer-events: none;
+}

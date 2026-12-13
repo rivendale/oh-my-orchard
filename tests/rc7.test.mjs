@@ -35,12 +35,12 @@ test('sapling risk matches strip after purchase, including one Scarecrow shield'
   const human = state.players[0];
   human.bucks = 6;
   const preview = () => saplingPreview(state, 'olive', 5);
-  assert.equal(preview().label, 'Hard Frost on 4');
+  assert.equal(preview().label, 'Roll 4 loses this grove and $5');
   assert.deepEqual(preview().exposure, getEventExposure(state, human, frost, { extraFruitId: 'olive', cashOverride: 1 }));
   human.structures.push('scarecrow');
   assert.equal(preview().label, 'Scarecrow shields');
   human.groves.push({ fruitId: 'olive' });
-  assert.equal(preview().label, 'Hard Frost on 4');
+  assert.equal(preview().label, 'Roll 4 loses this grove and $5');
   assert.equal(saplingPreview(state, 'apple', 5).label, 'Safe');
   state.phase = 'event';
   assert.equal(preview(), null);

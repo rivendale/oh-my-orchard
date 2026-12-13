@@ -13,7 +13,8 @@ export function eventRows(results) {
 }
 
 export function shortReceipt(r) {
-  const parts = [`$${r.startBucks}`];
+  const parts = [`$${r.startBucks - (r.standPay || 0)}`];
+  if (r.standPay) parts.push(`+$${r.standPay} stand`);
   if (r.actionCost) {
     let action = 'action';
     if (/planted/i.test(r.actionLabel)) action = 'planting';

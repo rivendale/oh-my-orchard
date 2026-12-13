@@ -51,10 +51,14 @@ function slowShare(samples) {
 // The tiers above it step on a late share over 25%, high enough that a loading hitch can't cost a fast
 // machine its post-processing; and a DPR 1 display (see ratioFloor) may render down to 0.75 (rc10: Iris Xe at 1920x1080 ran
 // the result screen at 42 fps with 40% late and a 16.7 ms median; 0.75 ran it at 55).
+function slowAtLastTier(median, slow) {
+  return median > 17.5 || slow > 0.1;
+}
+
 export function nextQuality(tier, ratio, median, slow = 0, floor = MIN_RATIO) {
   if (tier < LAST_TIER) {
     if (median > 20 || slow > 0.25) tier++;
-  } else if (median > 17.5 || slow > 0.1) {
+  } else if (slowAtLastTier(median, slow)) {
     ratio = LOWER_RATIOS.find(step => step < ratio && step >= floor) ?? ratio;
   }
   return {tier, ratio};
@@ -601,6 +605,7 @@ export class Orchard3DDiorama {
     this.seasonId = 'spring';
     this.tier = 0;
     this.frameTimes = [];
+    this.slowWindows = 0;
     this.lastFrame = null;
     this.activeCharId = null;
     this.activeCharMesh = null;
@@ -1201,13 +1206,24 @@ export class Orchard3DDiorama {
     if (this.quality === 'high') return;
     const ratio = this.renderer.getPixelRatio();
     const floor = ratioFloor(globalThis.devicePixelRatio || 1);
-    if (this.tier === LAST_TIER && ratio <= floor) return;
+    const atFloor = this.tier === LAST_TIER && ratio <= floor;
+    if (atFloor && (!this.onSlowFrames || this.updateSprouts)) return;
     if (this.lastFrame !== null) this.frameTimes.push(now - this.lastFrame);
     this.lastFrame = now;
     if (this.frameTimes.length < SAMPLE_COUNT) return;
 
-    const {tier: next, ratio: nextRatio} = nextQuality(this.tier, ratio, medianFrameTime(this.frameTimes), slowShare(this.frameTimes), floor);
+    const median = medianFrameTime(this.frameTimes);
+    const slow = slowShare(this.frameTimes);
     this.frameTimes.length = 0;
+    if (atFloor) {
+      this.slowWindows = slowAtLastTier(median, slow) ? this.slowWindows + 1 : 0;
+      if (this.slowWindows === 2) {
+        this.onSlowFrames();
+        this.onSlowFrames = undefined;
+      }
+      return;
+    }
+    const {tier: next, ratio: nextRatio} = nextQuality(this.tier, ratio, median, slow, floor);
     if (nextRatio !== ratio) this.renderer.setPixelRatio(nextRatio);
     if (next === this.tier) return;
     this.tier = next;

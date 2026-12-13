@@ -293,6 +293,7 @@ for (const [round, bucks, reason] of [[1, 10, /plant/i], [2, 4, /need \$5/i]]) {
     assert.equal(button.disabled, true);
     assert.match(button.textContent, reason);
     state.round = 10;
+    state.eventDeck = [engine.EVENT_TEMPLATES.find(e => e.id === 'frost')];
     state.players[0].bucks = 5;
     renderActionDock();
     assert.equal(button.disabled, false);
@@ -303,6 +304,7 @@ for (const [round, bucks, reason] of [[1, 10, /plant/i], [2, 4, /need \$5/i]]) {
 test('insurance button confirms coverage after spending the last $5', () => {
   const { state, $, renderActionDock } = setup();
   state.round = 10;
+  state.eventDeck = [engine.EVENT_TEMPLATES.find(e => e.id === 'frost')];
   state.players[0].bucks = 5;
   engine.applyPlayerAction(state, state.players[0], { type: 'buy_insurance' });
   renderActionDock();
@@ -320,6 +322,7 @@ test('insurance button explains a used action', () => {
 test('winter policy states payout per lost grove and Classic ignores bonuses', () => {
   const { state, $, renderActionDock, renderHud } = setup();
   state.round = 10;
+  state.eventDeck = [engine.EVENT_TEMPLATES.find(e => e.id === 'frost')];
   for (const mode of ['classic', 'living']) {
     state.mode = mode;
     renderActionDock();
@@ -475,7 +478,7 @@ test('round one shows one objective and a warning before focusing the risky card
   assert.match(strip.children[0].textContent, /Hard Frost/);
   assert.equal(strip.children[1].textContent, roundView.objective(state));
   const button = $('nursery-group').children[0];
-  assert.equal(button.children[1].children[2].textContent, 'Hard Frost on 4');
+  assert.equal(button.children[1].children[2].textContent, 'Roll 4 loses this grove and $5');
   button.focus();
   assert.match(strip.children[0].textContent, /threatens 1 Olive/);
 });

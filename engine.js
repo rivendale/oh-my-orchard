@@ -493,6 +493,7 @@ export function fulfillStandOrder(state) {
   state.farmStand.completedOrders += 1;
   state.farmStand.stars += 1;
   state.farmStand.deliveredThisRound = true;
+  state.farmStand.deliveryReward = order.rewardBucks;
   const nextTier = getFarmStandTier(state.farmStand.completedOrders);
   const upgraded = nextTier.tier > prevTier.tier ? nextTier : null;
 
@@ -702,6 +703,10 @@ export function getResolvingForecastEvent(state, viewer) {
   return state.eventDeck.at(-1) ?? getForecast(state, viewer)[0] ?? null;
 }
 
+function fruitWithArticle(name) {
+  return (/^[aeiou]/i.test(name) ? 'an ' : 'a ') + name;
+}
+
 function assignPlotSlot(player) {
   const used = new Set(player.groves.map((g) => g.slot));
   let s = 0;
@@ -736,7 +741,7 @@ export function applyPlayerAction(state, player, action) {
     refillNursery(state);
     const fName = FRUIT_BY_ID[card.fruitId].name;
     player.lastAction = `Planted ${fName} grove (-$${costs.nursery})`;
-    addLog(state, `${player.name} planted a ${fName} grove from the nursery (-$${costs.nursery}).`);
+    addLog(state, `${player.name} planted ${fruitWithArticle(fName)} grove from the nursery (-$${costs.nursery}).`);
   } else if (action.type === 'buy_mystery') {
     const cost = costs.mystery;
     if (player.bucks < cost) throw new Error(`Need $${cost} for Mystery Sapling`);
@@ -747,7 +752,7 @@ export function applyPlayerAction(state, player, action) {
     player.groves.push({ ...card, slot: assignPlotSlot(player), plantedRound: state.round });
     const fName = FRUIT_BY_ID[card.fruitId].name;
     player.lastAction = `Mystery planted ${fName} (-$${cost})`;
-    addLog(state, `${player.name} drew a ${fName} grove (-$${cost}).`);
+    addLog(state, `${player.name} drew ${fruitWithArticle(fName)} grove (-$${cost}).`);
   } else if (action.type === 'buy_structure') {
     const s = STRUCTURE_BY_ID[action.structureId];
     if (!s) throw new Error(`Unknown structure: ${action.structureId}`);
@@ -1268,9 +1273,13 @@ export function resolveRound(state) {
     tiebreakNote: state.tiebreakNote,
     milestone,
   };
-  // The receipt starts after trades and stand sales. Compare settled balances instead.
+  // The detailed receipt starts at the main action. The short one also itemizes a prior stand sale.
   const previous = state.lastOutcome?.results?.[0]?.bucksAfter;
   const start = Number.isFinite(previous) ? previous : state.round === 1 ? 10 : humanRes.receipt.startBucks;
+  if (state.farmStand?.deliveredThisRound) {
+    // Pre-rc11 snapshots have only the previous settled balance.
+    humanRes.receipt.standPay = state.farmStand.deliveryReward || Math.max(0, humanRes.receipt.startBucks - start);
+  }
   state.roundHistory.push({
     round: state.round,
     status: ev.kind === 'boom' ? 'none' : eventVerdict(humanRes),
@@ -1414,6 +1423,7 @@ export function deserializeState(snap) {
           completedOrders: completed,
           stars: Math.max(completed, Math.floor(Number(fs.stars) || 0)),
           deliveredThisRound: Boolean(fs.deliveredThisRound),
+          deliveryReward: Number.isSafeInteger(fs.deliveryReward) ? fs.deliveryReward : 0,
           currentOrder: {
             id: typeof fs.currentOrder.id === 'string' ? fs.currentOrder.id : `order-${completed + 1}`,
             seq: Math.max(1, Math.floor(Number(fs.currentOrder.seq) || completed + 1)),
@@ -1494,6 +1504,7 @@ export function advanceToNextRound(state) {
   }
   if (state.farmStand) {
     state.farmStand.deliveredThisRound = false;
+    state.farmStand.deliveryReward = 0;
   }
   state.round += 1;
   state.currentEvent = null;

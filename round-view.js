@@ -23,7 +23,7 @@ export function saplingPreview(state, fruitId, cost) {
   // A different fruit can be safe to plant even if an existing grove is at risk.
   const threatened = exposure.fruitId === fruitId && exposure.exposedCount > 0;
   let label = 'Safe';
-  if (threatened) label = `${event.name} on ${exposure.rollNum}`;
+  if (threatened) label = `Roll ${exposure.rollNum} loses this grove and $${exposure.stormUnit}`;
   else if (exposure.fruitId === fruitId && exposure.protectedByScarecrow) label = 'Scarecrow shields';
   return { fruitId, exposure, label, threatened };
 }
