@@ -57,3 +57,11 @@ test('plot prices stack above every tree row', () => {
     assert.ok(z('.tree-tag') > z(plot + ' .tree-sprite'));
   }
 });
+
+test('phone Settings collapses controls and saplings stack in equal columns', () => {
+  const phone = (selector, declaration) => where(selector, declaration).some(r => r.media === '(max-width: 640px)');
+  assert.ok(phone('#btn-settings', /min-height:\s*44px/), '44px Settings toggle');
+  assert.ok(phone('#btn-settings[aria-expanded="false"] + .topbar-controls', /display:\s*none/));
+  assert.ok(phone('.nursery-group', /grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/));
+  assert.ok(phone('.sapling-card', /flex-direction:\s*column/));
+});

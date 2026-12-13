@@ -297,3 +297,8 @@ export function generateActionBanter(state, actionType) {
   }
   return null;
 }
+
+export function toastPolicy(narrow, rolling, phase) {
+  if (!narrow) return { limit: 2, duration: 4250 };
+  return { limit: !rolling && phase === 'action' ? 1 : 0, duration: 2500 };
+}

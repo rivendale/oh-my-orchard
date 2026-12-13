@@ -32,8 +32,10 @@ import {
   getForecast,
   getResolvingForecastEvent,
 } from './engine.js';
-import { eventRows } from './event-card.js';
+import { eventBadge, eventRows, shortReceipt } from './event-card.js';
+import { objective, plantingFeedback, saplingPreview } from './round-view.js';
 import {
+  toastPolicy,
   PLAYER_EMOJIS,
   generateRoundBanter,
   generateTradeBanter,
@@ -79,6 +81,7 @@ let lastPlantedId = null;
 let activeTimers = [];
 let diceRafId = null;
 let isRolling = false;
+const phone = window.matchMedia('(max-width: 640px)');
 let chatHistory = [];
 let lastEmojiSentAt = 0;
 let unlockedTrophies = loadUnlockedTrophies();
@@ -332,6 +335,8 @@ function postChatMessage({ charId, name, text, isHuman = false, toast = true, ro
 
   if (toast) {
     const stack = $('banter-toast-stack');
+    const { limit, duration } = toastPolicy(phone.matches, isRolling, state?.phase);
+    if (!limit || (phone.matches && stack.childElementCount)) return;
     const card = el('div', `banter-toast${isHuman ? ' human' : ''}`);
     const img = document.createElement('img');
     img.src = `./assets/characters/${charId}.png`;
@@ -344,10 +349,10 @@ function postChatMessage({ charId, name, text, isHuman = false, toast = true, ro
     card.appendChild(body);
     stack.appendChild(card);
 
-    while (stack.children.length > 2) stack.firstElementChild.remove();
+    while (stack.children.length > limit) stack.firstElementChild.remove();
 
-    window.setTimeout(() => card.classList.add('fade-out'), 3900);
-    window.setTimeout(() => card.remove(), 4250);
+    window.setTimeout(() => card.classList.add('fade-out'), duration - 350);
+    window.setTimeout(() => card.remove(), duration);
   }
 }
 
@@ -459,6 +464,12 @@ function setVideoSource(videoEl, eventId) {
   videoEl.play().catch(() => {});
 }
 
+// A normal turn locks input during planting. The Events viewer rolls directly.
+function beginRoll() {
+  isRolling = true;
+  if (phone.matches) $('banter-toast-stack').replaceChildren();
+}
+
 function animate3DDiceRoll({ targetFace, bannerText, onLanded, onComplete }) {
   if (diceRafId !== null) {
     window.cancelAnimationFrame(diceRafId);
@@ -486,7 +497,7 @@ function animate3DDiceRoll({ targetFace, bannerText, onLanded, onComplete }) {
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
   const durationMs = reducedMotion ? 260 : 1280;
   const startTs = performance.now();
-  isRolling = true;
+  if (!isRolling) beginRoll();
   audio.playDiceRoll(durationMs);
 
   const step = (now) => {
@@ -598,6 +609,7 @@ function startNewGame() {
   state = createGame({ humanCharId: selectedCharId, playerCount, mode, pace, seed });
   lastPlantedId = null;
   chatHistory = [];
+  $('btn-settings').setAttribute('aria-expanded', 'false');
   $('banter-toast-stack').replaceChildren();
   closeModal('start-modal', { restoreFocus: false });
   closeModal('gameover-modal', { restoreFocus: false });
@@ -641,6 +653,7 @@ function resumeSavedGame() {
 
   lastPlantedId = null;
   chatHistory = [];
+  $('btn-settings').setAttribute('aria-expanded', 'false');
   $('banter-toast-stack').replaceChildren();
   closeModal('start-modal', { restoreFocus: false });
   closeModal('gameover-modal', { restoreFocus: false });
@@ -761,7 +774,7 @@ function renderTurnRiskStrip(preview = null) {
   const ordinary = calcHarvestIncome(human).ordinaryOrchard;
   const isRound1 = state.round === 1;
   const tradeStatus = isRound1
-    ? 'Round 1: Plant your first grove to begin.'
+    ? objective(state)
     : human.tradedThisRound
       ? 'Free trade used this round · Pick 1 Main Action to roll Season Die.'
       : 'Free Trade available before Main Action (Sapling / Build / Insure / Work rolls Season Die).';
@@ -774,6 +787,11 @@ function renderTurnRiskStrip(preview = null) {
     strip.appendChild(el('span', '', state.phase === 'gameover'
       ? `🏁 Game over · Ordinary harvest was +$${ordinary}/rd.`
       : `🎲 Season Die rolled · Ordinary harvest: +$${ordinary}/rd · Read the round result, then Next Round.`));
+    return;
+  }
+
+  if (human.actedThisRound) {
+    strip.appendChild(el('span', '', '🎲 Action complete · Rolling the Season Die…'));
     return;
   }
 
@@ -792,8 +810,7 @@ function renderTurnRiskStrip(preview = null) {
 
   if (resolvingEv.kind === 'disaster') {
     const extraFruitId = preview?.fruitId || null;
-    const cashAfterPreview = preview?.cost ? Math.max(0, human.bucks - preview.cost) : human.bucks;
-    const exp = getEventExposure(state, human, resolvingEv, { extraFruitId, cashOverride: cashAfterPreview });
+    const exp = preview?.exposure ?? getEventExposure(state, human, resolvingEv);
     const nextIncome = ordinary + (extraFruitId ? effectiveYieldForFruit(human, extraFruitId) : 0);
     const previewTag = extraFruitId ? `If planting ${FRUIT_BY_ID[extraFruitId].name}: ` : '';
 
@@ -1018,12 +1035,10 @@ function renderActionDock() {
 
   renderTurnRiskStrip();
 
-  $('nursery-label').textContent =
-    state.mode === 'classic'
+  $('nursery-label').textContent = isRound1 ? ''
+    : state.mode === 'classic'
       ? 'Classic Manual Mode — Buy Top Orchard Card ($5) to Roll Season Die'
-      : isRound1
-        ? 'Round 1: Pick Your First Sapling ($5) — Planting Rolls the 3D Season Die!'
-        : `${season.icon} ${season.name}: ${season.bonus} · Pick 1 Main Action to Roll Season Die`;
+      : `${season.icon} ${season.name}: ${season.bonus} · Pick 1 Main Action to Roll Season Die`;
 
   const nurseryEl = $('nursery-group');
   nurseryEl.replaceChildren();
@@ -1052,10 +1067,14 @@ function renderActionDock() {
             ? '✕ Dud ($0 — trade!)'
             : '+$1/rd';
       meta.appendChild(el('span', `sapling-yield${baseY === 2 ? ' fav' : baseY === 0 ? ' dud' : ''}`, yText));
+      const preview = canAct ? saplingPreview(state, card.fruitId, costs.nursery) : null;
+      if (preview) {
+        meta.appendChild(el('span', preview.threatened ? 'sapling-risk hazard' : 'sapling-risk', preview.label));
+      }
       btn.appendChild(meta);
 
-      btn.addEventListener('mouseenter', () => renderTurnRiskStrip({ fruitId: card.fruitId, cost: costs.nursery }));
-      btn.addEventListener('focus', () => renderTurnRiskStrip({ fruitId: card.fruitId, cost: costs.nursery }));
+      btn.addEventListener('mouseenter', () => renderTurnRiskStrip(preview));
+      btn.addEventListener('focus', () => renderTurnRiskStrip(preview));
       btn.addEventListener('mouseleave', () => renderTurnRiskStrip());
       btn.addEventListener('blur', () => renderTurnRiskStrip());
       btn.addEventListener('click', () => handleHumanAction({ type: 'buy_nursery', nurseryIndex: idx }));
@@ -1524,9 +1543,15 @@ function handleHumanAction(action) {
   // Persist immediately once action/mystery card commits so page reload cannot undo or free-peek (OMO-13)
   persistLiveGame();
 
+  let rollDelay = 360;
   if (action.type === 'buy_nursery' || action.type === 'buy_mystery') {
     const added = human.groves.find((g) => !beforeIds.has(g.id));
     lastPlantedId = added ? added.id : null;
+    if (added) {
+      const feedback = plantingFeedback(human, added.fruitId, window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      showFloat(feedback.text);
+      rollDelay = feedback.delay;
+    }
     audio.playPlant();
   } else if (action.type === 'buy_structure') {
     const s = STRUCTURE_BY_ID[action.structureId];
@@ -1544,7 +1569,7 @@ function handleHumanAction(action) {
     showFloat('🧰 Extra Work (+$5 at harvest)');
   }
 
-  isRolling = true;
+  beginRoll();
   checkAndUnlockTrophies();
   renderAll();
 
@@ -1598,7 +1623,7 @@ function handleHumanAction(action) {
         presentEventOutcome(outcome);
       },
     });
-  }, 360);
+  }, rollDelay);
 }
 
 function renderEventRule(event, unit) {
@@ -1626,11 +1651,11 @@ function presentEventOutcome(outcome) {
   applyWeatherTheme(event.id);
   setVideoSource($('event-video'), event.id);
 
-  const verdict = eventVerdict(humanRes);
+  const { tone, text, celebrate } = eventBadge(event, humanRes);
   const badge = $('event-verdict');
-  badge.className = `event-verdict ${verdict}`;
-  badge.textContent = { hit: '✗ HIT', safe: '✓ SAFE', insured: '🛡️ INSURED' }[verdict];
-  audio.playReaction(humanRes.charId, verdict);
+  badge.className = `event-verdict ${tone}`;
+  badge.textContent = text;
+  if (tone !== 'boom') audio.playReaction(humanRes.charId, tone);
   $('event-title').textContent = `Round ${outcome.round} · ${event.name}`;
   $('event-details').open = false;
   const activeDesc = renderEventRule(event, humanRes.receipt.stormUnit);
@@ -1638,6 +1663,7 @@ function presentEventOutcome(outcome) {
     ? `🌾 10-Round Valley Fair #${milestone.fairNumber}! Leader: ${milestone.leaderName} (${milestone.leaderGroves} groves, $${milestone.leaderBucks}). ${activeDesc}`
     : activeDesc;
 
+  $('event-summary').textContent = shortReceipt(humanRes.receipt);
   const receiptEl = $('event-receipt');
   if (humanRes.receiptLine) {
     receiptEl.textContent = `Your Round ${state.round} Receipt: ${humanRes.receiptLine}`;
@@ -1654,19 +1680,20 @@ function presentEventOutcome(outcome) {
     face.src = `./assets/characters/${r.charId}.png`;
     face.alt = '';
     const amount = `${r.delta < 0 ? '−' : r.delta > 0 ? '+' : ''}$${Math.abs(r.delta)}`;
+    const label = r.delta < 0 ? 'Event penalty' : r.delta > 0 ? 'Event bonus' : 'Event';
     const name = r.human ? 'You' : r.name;
     row.setAttribute('role', 'img');
-    row.setAttribute('aria-label', `${name}, rolled ${r.roll}, ${r.verdict}, event change ${r.delta < 0 ? 'minus' : 'plus'} $${Math.abs(r.delta)}`);
+    row.setAttribute('aria-label', `${name}, rolled ${r.roll}, ${event.kind === 'boom' ? 'boom' : r.verdict}, ${label} ${r.delta < 0 ? 'minus' : 'plus'} $${Math.abs(r.delta)}`);
     row.append(face, el('span', '', name), el('span', 'event-die', DIE_GLYPHS[r.roll]),
       el('strong', 'event-mark', r.verdict === 'insured' ? '🛡️✓' : r.mark),
-      el('strong', r.delta < 0 ? 'loss' : 'gain', amount));
+      el('strong', r.delta < 0 ? 'loss' : 'gain', `${label} ${amount}`));
     rows.append(row);
   }
   $('event-notes').replaceChildren(...results.map(r =>
     el('p', '', `${r.name} · ${r.note} Balance $${r.bucksAfter}.`)));
 
-  if (verdict === 'hit') diorama.triggerStormShake(1.0);
-  else if (humanRes.totalDelta >= 6) diorama.triggerCelebrate(1.3);
+  if (tone === 'hit') diorama.triggerStormShake(1.0);
+  else if (celebrate) diorama.triggerCelebrate(1.3);
 
   $('btn-next-round').disabled = Boolean(winnerId);
   $('event-banner').classList.add('visible');
@@ -1784,6 +1811,13 @@ function setSidebarTab(tab) {
  * ========================================================================== */
 
 function wireEvents() {
+  const settings = $('btn-settings');
+  settings.addEventListener('click', () => {
+    settings.setAttribute('aria-expanded', String(settings.getAttribute('aria-expanded') !== 'true'));
+  });
+  phone.addEventListener('change', () => {
+    if (phone.matches) $('banter-toast-stack').replaceChildren();
+  });
   $('btn-sprouts').addEventListener('click', startSprouts);
   $('btn-start-game').addEventListener('click', startNewGame);
   $('btn-resume-game').addEventListener('click', resumeSavedGame);
