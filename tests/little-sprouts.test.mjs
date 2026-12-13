@@ -261,7 +261,7 @@ check('only offered seeds and the current action count toward a turn', api => {
   assert.equal(later.pats, null);
   assert.equal(api.interact(s, s.fruit, undefined, false).firstListen, false);
   const planted = api.interact(hinted, s.fruit);
-  assert.equal(api.prompt(planted), null);
+  assert.equal(api.prompt(planted), 'Pat the dirt twice');
   assert.equal(api.interact(planted, s.fruit), planted);
   assert.equal(api.interact(planted, 'pat', 'hole'), planted);
   const watering = api.interact(api.interact(planted, 'pat'), 'pat').pending;
@@ -414,7 +414,7 @@ for (const [step, actions] of [
 import { runInNewContext } from 'node:vm';
 
 // Drive the actual dialogue and Web Audio callbacks without a browser or real time.
-function listeningRoom(fault) {
+function listeningRoom(fault, extras = {}) {
   const timers = new Map();
   let now = 0, source;
   async function advance(ms) {
@@ -436,12 +436,16 @@ function listeningRoom(fault) {
     replaceChildren() { this.children = []; }
     replaceWith() {}
     remove() {}
-    setAttribute() {}
+    setAttribute(key, value) { this[key] = value; }
+    style = {};
+    classList = { add() {}, remove() {} };
+    querySelector() {}
+    animate() {}
     addEventListener() {}
     showModal() {}
     close(returnValue) { this.returnValue = returnValue; this.onclose({ target: this }); }
   }
-  const document = { createElement: () => new Node(), createComment: () => new Node(), body: new Node() };
+  const document = { createElementNS: () => new Node(), createElement: () => new Node(), createComment: () => new Node(), body: new Node() };
   const bus = { gain: { cancelScheduledValues() {}, setValueAtTime() {} } };
   const audio = {
     muted: fault === 'muted', toggleMute() { this.muted = !this.muted; }, unlock() {},
@@ -458,7 +462,7 @@ function listeningRoom(fault) {
   };
   const code = readFileSync(new URL('../little-sprouts.js', import.meta.url), 'utf8').replaceAll('export ', '');
   const api = runInNewContext(code.replace(/render\(\);\s*}\s*$/, 'render(); return () => heard; }') + '\n({ narrator, openSprouts })', {
-    document, performance: { now: () => now },
+    ...extras, document, performance: { now: () => now },
     setTimeout(fn, delay) { timers.set(fn, now + Math.max(delay, 50)); return fn; },
     clearTimeout: fn => timers.delete(fn),
   });
@@ -538,4 +542,67 @@ test('M3 interrupt a stalled decode without completing the old task', async () =
   room.source().onended();
   await room.advance(6100);
   assert.deepEqual(calls, [true]);
+});
+
+function descendants(node) {
+  return [node, ...node.children.flatMap(descendants)];
+}
+async function corner(extras) {
+  const room = listeningRoom('missing', extras);
+  const root = room.enter();
+  root.children[2].onkeydown({ key: 'Enter', preventDefault() {} });
+  await room.advance(1500);
+  return descendants(root.children.at(-1));
+}
+
+test('O06 parent choices survive exit and a fresh document', async () => {
+  const map = new Map();
+  const extras = { localStorage: { setItem: (k,v) => map.set(k,v), getItem: k => map.get(k) } };
+  const first = await corner(extras);
+  const choices = ['Speech only', 'Manual', 'Plan Ahead'];
+  for (const label of [...choices, 'Start screen']) first.find(n => n.textContent === label).onclick();
+  const second = await corner(extras);
+  assert.deepEqual(choices.map(label => second.find(n => n.textContent === label)['aria-pressed']), ['true','true','true']);
+});
+
+for (const [id, match] of [['O06', /This play session/], ['O12', /first prompt.*before.*hint/i]]) {
+  test(id + ' session explanation', async () => {
+    assert.match((await corner()).map(n => n.textContent).join(' '), match);
+  });
+}
+
+test('O07 narrator and Replay say the soil instruction and both pats fill dots', () => {
+  const spoken = [];
+  const room = listeningRoom('missing', {
+    Math: Object.assign(Object.create(Math), { random: () => 0 }),
+    SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
+    speechSynthesis: { speak(line) { spoken.push(line.text); }, cancel() {} },
+  });
+  const root = room.enter();
+  const click = id => descendants(root).find(n => n.className === 'sprout-' + id).onclick();
+  click('play');
+  click('apple');
+  assert.deepEqual(spoken, ['Pat the dirt twice']);
+  click('listen');
+  assert.equal(spoken[1], spoken[0]);
+  for (const dots of ['○ ○', '● ○', '● ●']) {
+    assert.ok(descendants(root).some(n => n.textContent === dots), dots);
+    if (dots !== '● ●') click('soil');
+  }
+});
+
+test('O07 stopping system speech cancels its callback and restores quiet mode', async () => {
+  let cancelled = 0, completed = 0;
+  const room = listeningRoom('missing', {
+    SpeechSynthesisUtterance: class {},
+    speechSynthesis: { speak() {}, cancel() { cancelled++; } },
+  });
+  const levels = [];
+  room.audio.musicDuck.gain.setValueAtTime = level => levels.push(level);
+  const speaking = room.voice.say(['Pat the dirt twice'], true, () => completed++);
+  room.voice.stop(true);
+  assert.equal(await speaking, false);
+  assert.equal(cancelled, 1);
+  assert.equal(completed, 0);
+  assert.equal(levels.at(-1), 0);
 });

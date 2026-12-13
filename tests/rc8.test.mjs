@@ -61,7 +61,7 @@ function page(game = engine.createGame({ seed: 22 }), reduced = false, audioOver
     clearTimeout(ms) { callbacks.delete(ms); },
   };
   const cues = [], reactions = [], weather = [];
-  const diorama = { setSeason() {}, triggerCelebrate() { cues.push('jump'); },
+  const diorama = { setEnabled(on) { this.enabled = on; }, setSeason() {}, triggerCelebrate() { cues.push('jump'); },
     triggerTilt() { cues.push('tilt'); }, triggerStormShake() {}, syncState(data) { this.data = data; } };
   const audio = audioOverride ?? new Proxy({ muted: false }, { get: (target, name) => name in target ? target[name]
     : (...args) => name === 'playReaction' ? reactions.push(args) : cues.push(name) });
@@ -70,7 +70,7 @@ function page(game = engine.createGame({ seed: 22 }), reduced = false, audioOver
     wireEvents();
     ({ $, showFloat, renderCharacterPicker, openInventoryModal, renderHud, getState: () => state, persistLiveGame, presentEventOutcome, renderAll, renderActionDock,
        renderTurnRiskStrip, structurePaybackNote, refreshResumeButton, getTopOpenModalId })
-  `, { ...engine, ...roundView, ...card, ...banter, ...trophies, document, window, game,
+  `, { ...engine, ...roundView, ...card, ...banter, ...trophies, document, window, game, localStorage: Object.getOwnPropertyDescriptor(globalThis, "localStorage")?.value,
     HTMLElement: Element, performance: { now: () => 0 }, audio, diorama, turntable: { setVisible() {}, showCharacter() {} }, vfx: { setMode(id) { weather.push(id); } } });
   return { ...ui, cues, reactions, weather, window, callbacks, diorama, audio,
     frame: ms => frame(ms), run: ms => callbacks.get(ms)(), land: () => frame(2000) };
@@ -621,4 +621,151 @@ test('#35.5 empty Sunny Day die stamp', () => {
   ui.run(360);
   ui.land();
   assert.match(ui.$('dice-verdict').textContent, /SUNNY DAY/);
+});
+
+for (const id of ['sunny', 'riches']) test('O03 ' + id + ' warns before spending the action', () => {
+  const g = storm();
+  g.round = 2;
+  g.eventDeck = [event(id)];
+  const ui = page(g);
+  ui.renderActionDock();
+  const button = ui.$('btn-insure');
+  assert.equal(button.disabled, false);
+  assert.match(button.textContent, /pays nothing this round.*main action/i);
+  g.mode = 'classic';
+  ui.renderActionDock();
+  assert.match(button.textContent, /\+\$5\/lost grove/);
+  g.mode = 'living';
+  button.click();
+  assert.equal(g.players[0].bucks, 5);
+  assert.ok(g.players[0].actedThisRound);
+  for (const node of [button, ui.$('insurance-badge'), ui.$('float-layer').children[0]]) {
+    assert.match(node.textContent, /pays nothing this round/i);
+  }
+});
+
+test('O04 winter sapling and unhovered safe strip', () => {
+  const g = storm(0);
+  g.round = 10;
+  g.nursery[0].fruitId = 'olive';
+  const ui = page(g);
+  ui.renderActionDock();
+  assert.match(ui.$('nursery-group').children[0].children[1].children[2].textContent, /Roll 4 loses this grove and \$6/);
+  assert.match(ui.$('turn-risk-strip').children[0].textContent, /Current groves/);
+});
+
+test('O09 settled save names the destination round', () => {
+  storage();
+  const g = storm();
+  engine.resolveRound(g);
+  page(g).persistLiveGame();
+  const ui = page();
+  ui.refreshResumeButton();
+  assert.match(ui.$('btn-resume-game').textContent, /Start Round 2/);
+  ui.$('btn-resume-game').click();
+  assert.equal(ui.getState().round, 2);
+});
+
+for (const [round, bonus, total] of [[7, '2 Autumn', 18], [4, '4 Summer', 20]]) {
+  test('O10 Sunny preview round ' + round, () => {
+    const g = storm(0);
+    g.round = round;
+    g.eventDeck = [event('sunny')];
+    g.players[0].groves = Array.from({ length: 4 }, () => ({ fruitId: 'apple' }));
+    const ui = page(g);
+    ui.renderTurnRiskStrip();
+    const text = () => ui.$('turn-risk-strip').children[0].textContent;
+    assert.ok(text().includes('$8 × 2 + $' + bonus + ' = $' + total + ' harvest'), text());
+    ui.renderTurnRiskStrip({ fruitId: 'apple' });
+    assert.ok(text().includes('= $' + (total + (round === 4 ? 5 : 4)) + ' harvest'), text());
+  });
+}
+
+test('O11 delivery survives save and appears between opening balance and action', () => {
+  const g = deliver(false).getState();
+  const reward = g.players[0].bucks - 10;
+  engine.applyPlayerAction(g, g.players[0], { type: 'buy_nursery', nurseryIndex: 0 });
+  const resumed = engine.deserializeState(JSON.parse(JSON.stringify(engine.serializeState(g))));
+  const line = card.shortReceipt(engine.resolveRound(resumed).results[0].receipt);
+  assert.ok(line.startsWith('$10 +$' + reward + ' stand − $5 planting'), line);
+});
+
+test('O13 First Sprout waits for result text outside the roll overlay', () => {
+  storage();
+  const ui = page();
+  ui.renderAll();
+  ui.$('nursery-group').children[0].click();
+  ui.run(420);
+  ui.run(650);
+  const floats = ui.$('float-layer').children.map(n => n.textContent).join(' ');
+  assert.doesNotMatch(floats, /Trophy/);
+  ui.land();
+  ui.run(820);
+  assert.match(ui.$('event-trophies').textContent, /First Sprout/);
+});
+
+test('O15 Scarecrow explains winter even in spring', () => {
+  const g = storm();
+  const note = page(g).structurePaybackNote(engine.STRUCTURE_BY_ID.scarecrow, g.players[0]);
+  assert.match(note, /Saves one matching grove and its penalty, including \$6 in winter/);
+});
+
+for (const fruit of ['Apple', 'Orange', 'Olive', 'Pear']) test('O16 Almanac ' + fruit, () => {
+  for (const type of ['buy_nursery', 'buy_mystery']) {
+    const g = storm();
+    g.nursery[0].fruitId = g.orchardDeck.at(-1).fruitId = fruit.toLowerCase();
+    engine.applyPlayerAction(g, g.players[0], { type, nurseryIndex: 0 });
+    const phrase = (fruit === 'Pear' ? 'a ' : 'an ') + fruit;
+    assert.ok(g.log[0].text.includes(phrase), g.log[0].text);
+  }
+});
+
+for (const ev of engine.EVENT_TEMPLATES) test('O17 one Next Round click after ' + ev.name, () => {
+  const g = storm();
+  g.eventDeck = [ev];
+  const ui = page(g);
+  ui.presentEventOutcome(engine.resolveRound(g));
+  ui.$('btn-next-round').click();
+  assert.equal(g.round, 2);
+  assert.equal(g.phase, 'action');
+});
+
+test('O18 visible result names the grove and actual capped loss', () => {
+  const g = engine.createGame({ seed: 1 });
+  g.eventDeck = [event('frost')];
+  g.nursery[0].fruitId = 'olive';
+  g.players[0].bucks = 6;
+  engine.applyPlayerAction(g, g.players[0], { type: 'buy_nursery', nurseryIndex: 0 });
+  const ui = page(g);
+  ui.presentEventOutcome(engine.resolveRound(g));
+  assert.equal(ui.$('event-loss').textContent, 'Lost 1 Olive grove to Hard Frost (−$1)', ui.$('event-summary').textContent);
+});
+
+test('O14 lighter view and keeping 3D both remember the decision', () => {
+  storage();
+  const ui = page();
+  ui.diorama.ready = true;
+  assert.equal(typeof ui.diorama.onSlowFrames, 'function');
+  ui.diorama.onSlowFrames();
+  assert.equal(ui.$('view-offer').classList.contains('hidden'), false);
+  ui.$('use-lighter').click();
+  assert.equal(ui.diorama.enabled, false);
+  const fresh = page();
+  assert.equal(fresh.diorama.enabled, false);
+  assert.equal(fresh.diorama.onSlowFrames, undefined);
+  fresh.diorama.ready = true;
+  fresh.$('btn-view3d').click();
+  assert.equal(fresh.diorama.enabled, true);
+  assert.equal(page().diorama.onSlowFrames, undefined);
+});
+
+test('O14 declining the offer keeps the 3D board and suppresses the next offer', () => {
+  storage();
+  const ui = page();
+  ui.diorama.ready = true;
+  ui.diorama.onSlowFrames();
+  ui.$('keep-3d').click();
+  assert.equal(ui.diorama.enabled, true);
+  assert.equal(ui.$('view-offer').classList.contains('hidden'), true);
+  assert.equal(page().diorama.onSlowFrames, undefined);
 });

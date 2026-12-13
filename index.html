@@ -34,6 +34,10 @@
         <span class="hud-pill forecast" id="hud-forecast">Forecast: —</span>
       </div>
 
+      <div id="view-offer" class="hidden" role="group" aria-label="Slow animation detected">
+        <button type="button" class="btn" id="use-lighter">Use lighter view</button>
+        <button type="button" class="btn ghost" id="keep-3d">Keep 3D</button>
+      </div>
       <button id="btn-settings" class="btn ghost" type="button" aria-expanded="false" aria-controls="topbar-controls">⚙ Settings</button>
       <div class="topbar-controls" id="topbar-controls">
         <button id="btn-trophies" class="btn ghost" type="button" title="View your unlocked Valley Trophy Ribbons">🏆 0/8</button>
@@ -91,7 +95,9 @@
             </div>
             <div class="event-body">
               <div id="event-rule" class="event-rule" role="img"></div>
+              <strong id="event-loss"></strong>
               <div id="event-summary" aria-label="Your receipt"></div>
+              <div id="event-trophies"></div>
               <div class="event-rows" id="event-rows"></div>
               <details id="event-details">
                 <summary>Details</summary>

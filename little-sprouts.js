@@ -26,7 +26,8 @@ function plant(s, random) {
 }
 
 export function prompt(s) {
-  if (s.pending || s.step === 'growing' || s.pats != null && s.step === 'plant') return null;
+  if (s.pending || s.step === 'growing') return null;
+  if (s.step === 'plant' && s.pats != null) return 'Pat the dirt twice';
   if (s.open && s.step === 'plant') return 2;
   switch (s.step) {
     case 'friend': return 1;
@@ -278,7 +279,7 @@ function picture(id, tree = false) {
 
 // Each new action cancels the entire old queue, including pending decodes.
 function narrator(audio) {
-  let version = 0, source, cancelWait;
+  let version = 0, source, utterance, cancelWait;
   // Bound each wait and release it immediately when a new action interrupts speech.
   function bounded(promise) {
     let timer;
@@ -289,6 +290,10 @@ function narrator(audio) {
     }).finally(() => clearTimeout(timer));
   }
   function silence(quiet) {
+    if (utterance) {
+      speechSynthesis.cancel();
+      utterance = null;
+    }
     if (source) {
       source.onended = null;
       source.stop();
@@ -308,13 +313,30 @@ function narrator(audio) {
     let played = false;
     try {
       // unlock() already started the bank. Never start a second preload.
-      if (audio.bank && !audio.bank.manifestReady) {
+      if (lines.some(Number.isInteger) && audio.bank && !audio.bank.manifestReady) {
         await bounded(audio.bankReady);
         if (version !== request) return false;
       }
       for (const id of lines) {
         // The prompt is last. Earlier feedback cannot earn listening credit.
         played = false;
+        // The recorded bank has no soil instruction. Keep system speech on the
+        // same cancellation, ducking and timeout path as the recorded lines.
+        if (typeof id === 'string') {
+          if (audio.muted || !globalThis.speechSynthesis || !globalThis.SpeechSynthesisUtterance) continue;
+          utterance = new SpeechSynthesisUtterance(id);
+          utterance.lang = 'en-US';
+          background(audio, quiet ? 0 : 10 ** (-30 / 20));
+          played = await bounded(new Promise(resolve => {
+            utterance.onend = () => resolve(!audio.muted);
+            utterance.onerror = () => resolve(false);
+            speechSynthesis.speak(utterance);
+          }));
+          if (version !== request) return false;
+          utterance = null;
+          background(audio, quiet ? 0 : 1);
+          continue;
+        }
         const file = audio.bank?.manifest?.narrator?.[id];
         if (!file || audio.muted) continue;
         const buffer = await bounded(audio.bank._decodeFile(file));
@@ -571,6 +593,18 @@ function parentGear(open) {
 
 const counts = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ');
 
+const settingsKey = 'omo_sprouts_preferences';
+
+function loadSettings() {
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(settingsKey)); } catch { /* use defaults */ }
+  return {
+    quiet: saved?.quiet === true,
+    wait: [5, 8, 'manual'].includes(saved?.wait) ? saved.wait : 8,
+    focus: focuses.includes(saved?.focus) ? saved.focus : focuses[0],
+  };
+}
+
 function parentCorner(root, state, settings, setQuiet, resume, exit) {
   const card = element('dialog', 'sprout-parent');
   card.append(element('h2', '', 'Parent corner'));
@@ -580,6 +614,7 @@ function parentCorner(root, state, settings, setQuiet, resume, exit) {
     const buttons = options.map((value, i) => {
       const b = button(labels[i], labels[i], () => {
         settings[key] = value;
+        try { localStorage.setItem(settingsKey, JSON.stringify(settings)); } catch { /* session only */ }
         if (key === 'quiet') setQuiet(value);
         buttons.forEach(other => other.setAttribute('aria-pressed', String(other === b)));
       });
@@ -592,8 +627,10 @@ function parentCorner(root, state, settings, setQuiet, resume, exit) {
   choices('Quiet mode', 'quiet', [true, false], ['Speech only', 'Music & speech']);
   choices('Wait time', 'wait', [5, 8, 'manual'], ['Five seconds', 'Eight seconds', 'Manual']);
   choices('Focus', 'focus', focuses, focuses);
+  card.append(element('h3', '', 'This play session'));
   card.append(element('p', '', 'Baskets · ' + counts[state.baskets] + '   •   Listened first on ' +
     counts[state.listened] + ' of ' + counts[state.turns] + ' turns'));
+  card.append(element('p', '', 'Listened first counts turns when your child heard the whole first prompt before making the first move, without a hint or replay first.'));
   card.append(button('Back to play', 'Back to play', () => card.close()),
     button('Start screen', 'Start screen', () => card.close('exit')));
   card.onclose = () => {
@@ -628,8 +665,8 @@ export function openSprouts(stage, audio, exit) {
   document.body.append(root);
   root.showModal();
 
-  let state = start();
-  const settings = { quiet: false, wait: 8, focus: state.focus };
+  const settings = loadSettings();
+  let state = { ...start(), focus: settings.focus };
   const scene = meadow(stage, root);
   const strategyMuted = audio.muted;
   function enableSpeech() {
@@ -904,7 +941,9 @@ export function openSprouts(stage, audio, exit) {
         if (selected) tree = canopy;
       }
       if (selected && state.step === 'plant' && !hole) {
-        patch.setAttribute('aria-label', safeText('Pat soil'));
+        patch.setAttribute('aria-label', safeText('Pat the dirt twice'));
+        const dots = element('span', 'sprout-pats', state.pats === 0 ? '○ ○' : state.pats === 1 ? '● ○' : '● ●');
+        patch.append(dots);
         patch.classList.add('pat');
         correct = patch;
         if (state.pats) patch.animate([{ scale: '.75' }, { scale: '1' }], 350);
