@@ -17,7 +17,8 @@ import { mergeGeometries } from './vendor/three/BufferGeometryUtils.js';
 const EXPOSURE = 1;
 const SAMPLE_COUNT = 120;
 const LAST_TIER = 3;
-const LOWER_RATIOS = [1.5, 1.25, 1];
+const LOWER_RATIOS = [1.5, 1.25, 1, 0.85, 0.75];
+const MIN_RATIO = LOWER_RATIOS.at(-1);
 const PARTICLE_CAP = 400;
 
 export function tierSettings(tier) {
@@ -41,9 +42,12 @@ function slowShare(samples) {
 
 // A median cannot see a shortfall until half the frames are late, so the last tier also steps the
 // ratio when more than 10% of frames run past 20 ms (laptop, Iris Xe at 200%: stalled at DPR 1.25).
+// The tiers above it step on a late share over 25%, high enough that a loading hitch can't cost a fast
+// machine its post-processing; and a DPR 1 display may render down to 0.75 (rc10: Iris Xe at 1920x1080 ran
+// the result screen at 42 fps with 40% late and a 16.7 ms median; 0.75 ran it at 55).
 export function nextQuality(tier, ratio, median, slow = 0) {
   if (tier < LAST_TIER) {
-    if (median > 20) tier++;
+    if (median > 20 || slow > 0.25) tier++;
   } else if (median > 17.5 || slow > 0.1) {
     ratio = LOWER_RATIOS.find(step => step < ratio) ?? ratio;
   }
@@ -1190,7 +1194,7 @@ export class Orchard3DDiorama {
   _sampleFrame(now) {
     if (this.quality === 'high') return;
     const ratio = this.renderer.getPixelRatio();
-    if (this.tier === LAST_TIER && ratio <= 1) return;
+    if (this.tier === LAST_TIER && ratio <= MIN_RATIO) return;
     if (this.lastFrame !== null) this.frameTimes.push(now - this.lastFrame);
     this.lastFrame = now;
     if (this.frameTimes.length < SAMPLE_COUNT) return;
