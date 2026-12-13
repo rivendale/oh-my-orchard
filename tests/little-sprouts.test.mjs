@@ -511,6 +511,21 @@ test('M2 missing prompt leaves listening credit off in the game', async () => {
   assert.equal(room.heard(), false);
 });
 
+test('a stalled hint cannot time out the next narration', async () => {
+  const room = listeningRoom('decode');
+  room.voice.say([1], false, () => {});
+  await room.advance(5100);
+  room.audio.bank._decodeFile = () => ({});
+  const second = room.voice.say([2], false, () => {});
+  await room.advance(0);
+  const source = room.source();
+  assert.ok(source);
+  await room.advance(900);
+  assert.ok(!source.stopped, 'first timeout stopped the second source');
+  source.onended();
+  assert.equal(await second, true);
+});
+
 test('M3 interrupt a stalled decode without completing the old task', async () => {
   const room = listeningRoom('decode');
   const calls = [];

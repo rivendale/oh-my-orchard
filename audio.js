@@ -466,13 +466,13 @@ export class OrchardAudio {
     this._tone(540, 0.045, { type: 'triangle', gain: 0.12, slideTo: 360, attack: 0.004 });
   }
 
-  playVoice(charId, opts = {}) {
+  playVoice(charId, { reaction = false, ...opts } = {}) {
     if (this.muted) return false;
     this.unlock();
     const bank = this.bank;
     if (!bank) return false;
     // A later selection supersedes a voice that is still decoding.
-    const request = Symbol(charId);
+    const request = { reaction };
     this.voiceRequest = request;
     const play = () => {
       if (this.muted || request !== this.voiceRequest || !bank.hasVoice(charId)) return false;
@@ -485,7 +485,11 @@ export class OrchardAudio {
   }
 
   playReaction(charId, verdict) {
-    return this.playVoice(`${charId}-${verdict}`, { force: true });
+    return this.playVoice(`${charId}-${verdict}`, { force: true, reaction: true });
+  }
+
+  cancelPendingReaction() {
+    if (this.voiceRequest?.reaction) this.voiceRequest = null;
   }
 
   playPop() {
