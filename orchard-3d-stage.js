@@ -599,6 +599,8 @@ export class Orchard3DDiorama {
     this.farmStandVisible = false;
     this.plotEntries = new Map(); // slot -> { groveId, fruitId, mesh, soilRing, hazardRing, bornAt }
     this.structMeshes = new Map(); // sid -> mesh
+    this.reducedMotion = globalThis.window?.matchMedia?.('(prefers-reduced-motion: reduce)');
+    this.tiltUntil = 0;
     this.celebrateUntil = 0;
     this.stormShakeUntil = 0;
     this.rafId = null;
@@ -902,8 +904,14 @@ export class Orchard3DDiorama {
     this.celebrateUntil = this.clock.getElapsedTime() + sec;
   }
 
-  triggerStormShake(sec = 0.9) {
+  triggerTilt() {
     if (!this.clock) return;
+    this.celebrateUntil = 0;
+    this.tiltUntil = this.clock.getElapsedTime() + 0.8;
+  }
+
+  triggerStormShake(sec = 0.9) {
+    if (!this.clock || this.reducedMotion?.matches) return;
     this.stormShakeUntil = this.clock.getElapsedTime() + sec;
   }
 
@@ -1225,6 +1233,9 @@ export class Orchard3DDiorama {
     // Living farmer animation (idle breath + celebratory jump/spin)
     if (this.activeCharMesh) {
       const celebrating = t < this.celebrateUntil;
+      // Ease into and out of the Little Sprouts listening pose.
+      const tilt = Math.max(0, this.tiltUntil - t) / 0.8;
+      this.activeCharMesh.rotation.z = -0.13 * Math.sin(Math.PI * tilt);
       const hop = celebrating ? Math.abs(Math.sin(t * 14)) * 0.24 : Math.sin(t * 2.4) * 0.025;
       this.activeCharMesh.position.y = hop;
       this.activeCharMesh.rotation.y = celebrating

@@ -183,3 +183,7 @@
 .sprout-parent fieldset { border: none; padding: 0; margin: 12px 0; }
 .sprout-parent legend { font-weight: bold; }
 .sprout-parent button { font-size: 1rem; padding: 8px 14px; margin: 6px; border-radius: 18px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sprout-petal { animation: none; top: 4%; }
+}
