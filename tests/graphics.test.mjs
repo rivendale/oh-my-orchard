@@ -15,8 +15,10 @@ for (const [tier, ratio, median, nextTier, nextRatio] of [
   [3, 1.5, 17.5, 3, 1.5],
   [3, 1.25, 16, 3, 1.25],
   [3, 1.4, 25, 3, 1.25],
-  [3, 1, 33.3, 3, 1],
-  [3, 0.9, 33.3, 3, 0.9],
+  [3, 1, 33.3, 3, 0.85],
+  [3, 0.9, 33.3, 3, 0.85],
+  [3, 0.85, 33.3, 3, 0.75],
+  [3, 0.75, 33.3, 3, 0.75],
 ]) {
   test(`tier ${tier} at DPR ${ratio}, ${median} ms -> tier ${nextTier} at DPR ${nextRatio}`, () => {
     assert.deepEqual(stage.nextQuality(tier, ratio, median), {tier: nextTier, ratio: nextRatio});
@@ -27,7 +29,7 @@ test('the last tier steps the ratio when over 10% of frames run past 20 ms, even
   assert.deepEqual(stage.nextQuality(3, 1.25, 16.7, 0.34), {tier: 3, ratio: 1});
   assert.deepEqual(stage.nextQuality(3, 1.5, 16.7, 0.11), {tier: 3, ratio: 1.25});
   assert.deepEqual(stage.nextQuality(3, 1.5, 16.7, 0.1), {tier: 3, ratio: 1.5});
-  assert.deepEqual(stage.nextQuality(2, 2, 16.7, 0.5), {tier: 2, ratio: 2});
+  assert.deepEqual(stage.nextQuality(2, 2, 16.7, 0.5), {tier: 3, ratio: 2});
   const d = new stage.Orchard3DDiorama(null);
   d.tier = 3;
   const ratios = [1.25];
@@ -60,7 +62,7 @@ test('strategy and Sprouts share one ratio step per fresh 120-frame median', () 
   frames(120, 18);
   d.updateSprouts = null;
   frames(240, 25);
-  assert.deepEqual(ratios, [2, 1.5, 1.25, 1]);
+  assert.deepEqual(ratios, [2, 1.5, 1.25, 1, 0.85]); // rc10: below 1, down to 0.75
 });
 
 test('high quality ignores sustained slow frames', () => {
@@ -312,4 +314,70 @@ test('tilt-shift leaves the roof and front plot edges sharp and stays gentle', (
   }
   assert.ok(+end > +start && +end <= 0.5);
   assert.ok(Number(composite.match(/defocus \* ([\d.]+)/)[1]) <= 0.4);
+});
+
+// rc10, laptop on Iris Xe at 1920x1080, DPR 1: the result screen ran 42 fps with ~40% of frames past 20 ms, a 16.7 ms
+// median, and #29's sampler stuck at tier 1, ratio 1. Only 3D off (60 fps) or ratio 0.75 (55 fps) cleared 45.
+test('a tier above the last steps down when over a quarter of frames run late, even with a fast median', () => {
+  assert.deepEqual(stage.nextQuality(1, 1, 16.7, 0.41), {tier: 2, ratio: 1});
+  assert.deepEqual(stage.nextQuality(0, 1, 16.7, 0.26), {tier: 1, ratio: 1});
+  // a loading hitch or two must not cost a fast machine its post-processing
+  assert.deepEqual(stage.nextQuality(0, 1, 16.7, 0.2), {tier: 0, ratio: 1});
+  assert.deepEqual(stage.nextQuality(0, 1, 16.7, 0.25), {tier: 0, ratio: 1});
+});
+
+test('on a DPR 1 display the last tier can render below 1, down to 0.75 and no lower', () => {
+  assert.deepEqual(stage.nextQuality(3, 1, 16.7, 0.4), {tier: 3, ratio: 0.85});
+  assert.deepEqual(stage.nextQuality(3, 0.85, 16.7, 0.4), {tier: 3, ratio: 0.75});
+  assert.deepEqual(stage.nextQuality(3, 0.75, 16.7, 0.9), {tier: 3, ratio: 0.75});
+  assert.deepEqual(stage.nextQuality(3, 1, 16.7, 0.05), {tier: 3, ratio: 1});
+});
+
+test('the sampler walks a slow DPR 1 display from tier 1 down to ratio 0.75, then stops sampling', () => {
+  const d = new stage.Orchard3DDiorama(null);
+  d.tier = 1;
+  const ratios = [1];
+  d.renderer = {getPixelRatio: () => ratios.at(-1), setPixelRatio: ratio => ratios.push(ratio)};
+  d.key = {shadow: {map: null, mapSize: {set() {}}}};
+  d.motes = {count: 0};
+  let now = 0;
+  d._sampleFrame(now);
+  for (let i = 0; i < 120 * 6; i++) { d._sampleFrame(now += i % 5 < 2 ? 33.3 : 16.7); }
+  assert.equal(d.tier, 3);
+  assert.deepEqual(ratios, [1, 0.85, 0.75]);
+  const pushed = d.frameTimes.length;
+  d._sampleFrame(now += 33.3);
+  assert.equal(d.frameTimes.length, pushed, 'no sampling once the floor is reached');
+});
+
+// rc10 round 2, laptop on #41: on a 200% display the sub-1 steps rendered at 37.5% of native, where ratio 1 already
+// held ~48 fps. Below 1 is for DPR 1 displays only.
+test('a high-DPI display stops at ratio 1; a DPR 1 display may go to 0.75', () => {
+  assert.equal(stage.ratioFloor(2), 1);
+  assert.equal(stage.ratioFloor(1.5), 1);
+  assert.equal(stage.ratioFloor(1.25), 0.75);
+  assert.equal(stage.ratioFloor(1), 0.75);
+  assert.deepEqual(stage.nextQuality(3, 1, 16.7, 0.4, 1), {tier: 3, ratio: 1});
+  assert.deepEqual(stage.nextQuality(3, 1.25, 16.7, 0.4, 1), {tier: 3, ratio: 1});
+  assert.deepEqual(stage.nextQuality(3, 1, 16.7, 0.4, 0.75), {tier: 3, ratio: 0.85});
+});
+
+test('the sampler on a DPR 2 display walks down to ratio 1 and stops there', () => {
+  const before = globalThis.devicePixelRatio;
+  globalThis.devicePixelRatio = 2;
+  try {
+    const d = new stage.Orchard3DDiorama(null);
+    d.tier = 3;
+    const ratios = [2];
+    d.renderer = {getPixelRatio: () => ratios.at(-1), setPixelRatio: ratio => ratios.push(ratio)};
+    let now = 0;
+    d._sampleFrame(now);
+    for (let i = 0; i < 120 * 6; i++) d._sampleFrame(now += i % 5 < 2 ? 33.3 : 16.7);
+    assert.deepEqual(ratios, [2, 1.5, 1.25, 1]);
+    const pushed = d.frameTimes.length;
+    d._sampleFrame(now += 33.3);
+    assert.equal(d.frameTimes.length, pushed, 'no sampling once the floor is reached');
+  } finally {
+    globalThis.devicePixelRatio = before;
+  }
 });
