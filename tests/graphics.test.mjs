@@ -349,3 +349,35 @@ test('the sampler walks a slow DPR 1 display from tier 1 down to ratio 0.75, the
   d._sampleFrame(now += 33.3);
   assert.equal(d.frameTimes.length, pushed, 'no sampling once the floor is reached');
 });
+
+// rc10 round 2, laptop on #41: on a 200% display the sub-1 steps rendered at 37.5% of native, where ratio 1 already
+// held ~48 fps. Below 1 is for DPR 1 displays only.
+test('a high-DPI display stops at ratio 1; a DPR 1 display may go to 0.75', () => {
+  assert.equal(stage.ratioFloor(2), 1);
+  assert.equal(stage.ratioFloor(1.5), 1);
+  assert.equal(stage.ratioFloor(1.25), 0.75);
+  assert.equal(stage.ratioFloor(1), 0.75);
+  assert.deepEqual(stage.nextQuality(3, 1, 16.7, 0.4, 1), {tier: 3, ratio: 1});
+  assert.deepEqual(stage.nextQuality(3, 1.25, 16.7, 0.4, 1), {tier: 3, ratio: 1});
+  assert.deepEqual(stage.nextQuality(3, 1, 16.7, 0.4, 0.75), {tier: 3, ratio: 0.85});
+});
+
+test('the sampler on a DPR 2 display walks down to ratio 1 and stops there', () => {
+  const before = globalThis.devicePixelRatio;
+  globalThis.devicePixelRatio = 2;
+  try {
+    const d = new stage.Orchard3DDiorama(null);
+    d.tier = 3;
+    const ratios = [2];
+    d.renderer = {getPixelRatio: () => ratios.at(-1), setPixelRatio: ratio => ratios.push(ratio)};
+    let now = 0;
+    d._sampleFrame(now);
+    for (let i = 0; i < 120 * 6; i++) d._sampleFrame(now += i % 5 < 2 ? 33.3 : 16.7);
+    assert.deepEqual(ratios, [2, 1.5, 1.25, 1]);
+    const pushed = d.frameTimes.length;
+    d._sampleFrame(now += 33.3);
+    assert.equal(d.frameTimes.length, pushed, 'no sampling once the floor is reached');
+  } finally {
+    globalThis.devicePixelRatio = before;
+  }
+});

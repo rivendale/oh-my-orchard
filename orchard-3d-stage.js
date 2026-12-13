@@ -19,6 +19,12 @@ const SAMPLE_COUNT = 120;
 const LAST_TIER = 3;
 const LOWER_RATIOS = [1.5, 1.25, 1, 0.85, 0.75];
 const MIN_RATIO = LOWER_RATIOS.at(-1);
+
+// Below 1 is for DPR 1 displays only: a 200% display at 0.75 renders 37.5% of native, and at ratio 1 it already
+// held ~48 fps on Iris Xe (laptop on #41).
+export function ratioFloor(dpr) {
+  return dpr >= 1.5 ? 1 : MIN_RATIO;
+}
 const PARTICLE_CAP = 400;
 
 export function tierSettings(tier) {
@@ -43,13 +49,13 @@ function slowShare(samples) {
 // A median cannot see a shortfall until half the frames are late, so the last tier also steps the
 // ratio when more than 10% of frames run past 20 ms (laptop, Iris Xe at 200%: stalled at DPR 1.25).
 // The tiers above it step on a late share over 25%, high enough that a loading hitch can't cost a fast
-// machine its post-processing; and a DPR 1 display may render down to 0.75 (rc10: Iris Xe at 1920x1080 ran
+// machine its post-processing; and a DPR 1 display (see ratioFloor) may render down to 0.75 (rc10: Iris Xe at 1920x1080 ran
 // the result screen at 42 fps with 40% late and a 16.7 ms median; 0.75 ran it at 55).
-export function nextQuality(tier, ratio, median, slow = 0) {
+export function nextQuality(tier, ratio, median, slow = 0, floor = MIN_RATIO) {
   if (tier < LAST_TIER) {
     if (median > 20 || slow > 0.25) tier++;
   } else if (median > 17.5 || slow > 0.1) {
-    ratio = LOWER_RATIOS.find(step => step < ratio) ?? ratio;
+    ratio = LOWER_RATIOS.find(step => step < ratio && step >= floor) ?? ratio;
   }
   return {tier, ratio};
 }
@@ -1194,12 +1200,13 @@ export class Orchard3DDiorama {
   _sampleFrame(now) {
     if (this.quality === 'high') return;
     const ratio = this.renderer.getPixelRatio();
-    if (this.tier === LAST_TIER && ratio <= MIN_RATIO) return;
+    const floor = ratioFloor(globalThis.devicePixelRatio || 1);
+    if (this.tier === LAST_TIER && ratio <= floor) return;
     if (this.lastFrame !== null) this.frameTimes.push(now - this.lastFrame);
     this.lastFrame = now;
     if (this.frameTimes.length < SAMPLE_COUNT) return;
 
-    const {tier: next, ratio: nextRatio} = nextQuality(this.tier, ratio, medianFrameTime(this.frameTimes), slowShare(this.frameTimes));
+    const {tier: next, ratio: nextRatio} = nextQuality(this.tier, ratio, medianFrameTime(this.frameTimes), slowShare(this.frameTimes), floor);
     this.frameTimes.length = 0;
     if (nextRatio !== ratio) this.renderer.setPixelRatio(nextRatio);
     if (next === this.tier) return;
