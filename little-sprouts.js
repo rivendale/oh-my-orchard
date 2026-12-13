@@ -457,6 +457,7 @@ function fly(host, id, from, to, duration) {
   item.style.left = from.x + 'px';
   item.style.top = from.y + 'px';
   host.append(item);
+  if (id === 'hand' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return item;
   const dx = to.x - from.x, dy = to.y - from.y;
   const animation = item.animate([
     { transform: 'translate(0,0)' },

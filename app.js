@@ -129,8 +129,8 @@ function el(tag, className, text) {
 }
 
 /** Queues center float notifications cleanly so Trophy and Cash notices never overlap (OMO-14). */
-function showFloat(text, { negative = false } = {}) {
-  floatQueue.push({ text, negative });
+function showFloat(text, { negative = false, gold = false } = {}) {
+  floatQueue.push({ text, negative, gold });
   if (floatDrainTimer !== null) return;
   const drain = () => {
     const next = floatQueue.shift();
@@ -139,12 +139,16 @@ function showFloat(text, { negative = false } = {}) {
       return;
     }
     const layer = $('float-layer');
-    const pop = el('div', `float-pop${next.negative ? ' neg' : ''}`, next.text);
+    const pop = el('div', `float-pop${next.negative ? ' neg' : next.gold ? ' gold' : ''}`, next.text);
     layer.appendChild(pop);
     window.setTimeout(() => pop.remove(), 1550);
     floatDrainTimer = window.setTimeout(drain, 420);
   };
   drain();
+}
+
+function prefersReducedMotion() {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
 }
 
 function triggerStageShake() {
@@ -311,7 +315,9 @@ function refreshResumeButton() {
   if (restored && restored.players[0]) {
     const p0 = restored.players[0];
     const modeTag = restored.targets.endless ? 'Endless' : `R${restored.round}`;
-    btn.textContent = `💾 Resume ${p0.name} (${modeTag} · $${p0.bucks} · ${p0.groves.length}🌳)`;
+    btn.textContent = restored.phase === 'gameover'
+      ? `🏆 View Last Result · ${p0.name} (${modeTag})`
+      : `💾 Resume ${p0.name} (${modeTag} · $${p0.bucks} · ${p0.groves.length}🌳)`;
     btn.classList.remove('hidden');
   } else {
     btn.classList.add('hidden');
@@ -949,12 +955,13 @@ function renderFarmStand() {
       showFloat(res.reason, { negative: true });
       return;
     }
-    audio.playTrade();
-    diorama.triggerCelebrate(1.4);
-    showFloat(`🧺 Stand Order: +$${res.rewardBucks}!`);
+    if (!prefersReducedMotion()) diorama.triggerCelebrate(1.4);
     if (res.upgraded) {
-      audio.playWin();
-      showFloat(`${res.upgraded.icon} Stand Upgraded: ${res.upgraded.name}!`);
+      if (!audio.muted) audio.playWin();
+      showFloat(`${res.upgraded.icon} Stand Upgraded: ${res.upgraded.name}! +$${res.rewardBucks}`, { gold: true });
+    } else {
+      audio.playTrade();
+      showFloat(`🧺 Stand Order: +$${res.rewardBucks}!`);
     }
     persistLiveGame();
     renderAll();
@@ -1103,8 +1110,12 @@ function renderActionDock() {
   else if (human.bucks < 5) insurance.textContent = '🛡️ Insurance · Need $5';
   else insurance.textContent = `🛡️ Insure ($5 · ${payout})`;
   $('btn-work').disabled = !canAct || isRound1;
-  $('btn-trade').textContent = human.tradedThisRound ? '🤝 Traded ✓' : '🤝 Trade Stall (Free)';
-  $('btn-trade').disabled = !canAct || isRound1 || human.tradedThisRound || human.groves.length === 0 || !rivalsHaveGroves;
+  const trade = $('btn-trade');
+  trade.textContent = human.tradedThisRound ? '🤝 Traded ✓' : '🤝 Trade Stall (Free)';
+  trade.disabled = !canAct || isRound1 || human.tradedThisRound || human.groves.length === 0 || !rivalsHaveGroves;
+  if (!trade.disabled && hasProfitableTrade(human)) {
+    trade.appendChild(el('span', 'trade-deal-badge', '+$ deal'));
+  }
 }
 
 function renderRivalsAndLog() {
@@ -1346,6 +1357,16 @@ function getGroupedGroves(player) {
     map.get(g.fruitId).count += 1;
   }
   return [...map.values()];
+}
+
+// Use the same representative groves and acceptance check as the modal.
+function hasProfitableTrade(human) {
+  const offers = getGroupedGroves(human);
+  return state.players.slice(1).some(rival =>
+    getGroupedGroves(rival).some(want => offers.some(give => {
+      const preview = evaluateTradeOffer(state, human, rival, give.sampleGroveId, want.sampleGroveId);
+      return preview.ok && preview.humanDelta > 0;
+    })));
 }
 
 function renderTradeLists() {
@@ -1656,7 +1677,7 @@ function presentEventOutcome(outcome) {
   const badge = $('event-verdict');
   badge.className = `event-verdict ${tone}`;
   badge.textContent = text;
-  if (tone !== 'boom') audio.playReaction(humanRes.charId, tone);
+  if (!winnerId) audio.playReaction(humanRes.charId, tone === 'boom' ? 'safe' : tone);
   $('event-title').textContent = `Round ${outcome.round} · ${event.name}`;
   $('event-details').open = false;
   const activeDesc = renderEventRule(event, humanRes.receipt.stormUnit);
@@ -1694,7 +1715,7 @@ function presentEventOutcome(outcome) {
     el('p', '', `${r.name} · ${r.note} Balance $${r.bucksAfter}.`)));
 
   if (tone === 'hit') diorama.triggerStormShake(1.0);
-  else if (celebrate) diorama.triggerCelebrate(1.3);
+  else if (!winnerId && celebrate) diorama.triggerCelebrate(1.3);
 
   $('btn-next-round').disabled = Boolean(winnerId);
   $('event-banner').classList.add('visible');
@@ -1715,7 +1736,15 @@ function presentEventOutcome(outcome) {
   }
 
   if (winnerId) {
-    if (state.winnerIds.includes(state.players[0].id)) audio.playWin();
+    const won = state.winnerIds.includes(state.players[0].id);
+    if (!prefersReducedMotion()) {
+      if (won) diorama.triggerCelebrate();
+      else diorama.triggerTilt();
+    }
+    if (won && !audio.muted) {
+      audio.playReaction(humanRes.charId, 'safe');
+      audio.playWin();
+    }
     const activeState = state;
     scheduleTimer(() => {
       if (state !== activeState) return;

@@ -24,6 +24,8 @@ function page(game = engine.createGame({ seed: 22 })) {
       remove: key => this.classes.delete(key),
       toggle: (key, on) => on ? this.classes.add(key) : this.classes.delete(key),
     };
+    set textContent(value) { this.text = value; this.children = []; }
+    get textContent() { return this.text; }
     appendChild(node) { this.children.push(node); }
     append(...nodes) { this.children.push(...nodes); }
     replaceChildren(...nodes) { this.children = nodes; }
@@ -57,16 +59,19 @@ function page(game = engine.createGame({ seed: 22 })) {
     setTimeout(fn, ms) { callbacks.set(ms, fn); return ms; },
     clearTimeout(ms) { callbacks.delete(ms); },
   };
-  const cues = [];
-  const audio = new Proxy({}, { get: (_, name) => () => cues.push(name) });
+  const cues = [], reactions = [];
+  const diorama = { setSeason() {}, triggerCelebrate() { cues.push('jump'); },
+    triggerTilt() { cues.push('tilt'); }, triggerStormShake() {} };
+  const audio = new Proxy({ muted: false }, { get: (target, name) => name in target ? target[name]
+    : (...args) => name === 'playReaction' ? reactions.push(args) : cues.push(name) });
   const ui = runInNewContext(source.slice(source.indexOf('let view3dEnabled'), source.indexOf('view3dEnabled = diorama.init()')) + `
     state = game;
     wireEvents();
     ({ $, getState: () => state, persistLiveGame, presentEventOutcome, renderAll, renderActionDock,
        renderTurnRiskStrip, structurePaybackNote, refreshResumeButton, getTopOpenModalId })
   `, { ...engine, ...roundView, ...card, ...banter, ...trophies, document, window, game,
-    HTMLElement: Element, performance, audio, diorama: { setSeason() {} }, turntable: { setVisible() {}, showCharacter() {} }, vfx: { setMode() {} } });
-  return { ...ui, cues, run: ms => callbacks.get(ms)(), land: () => frame(performance.now() + 2000) };
+    HTMLElement: Element, performance, audio, diorama, turntable: { setVisible() {}, showCharacter() {} }, vfx: { setMode() {} } });
+  return { ...ui, cues, reactions, window, audio, run: ms => callbacks.get(ms)(), land: () => frame(performance.now() + 2000) };
 }
 
 function storage() {
@@ -163,6 +168,157 @@ test('quota failures leave one persistent note until a successful save', () => {
   assert.equal(note.hidden, true);
 });
 
+function finish(human, boom = false) {
+  storage();
+  const g = engine.createGame({ seed: 22 });
+  g.players[human ? 0 : 1].bucks = 100;
+  g.targets = { groves: 1, bucks: 50, endless: false };
+  engine.resolveRound(g);
+  assert.equal(g.winnerId, g.players[human ? 0 : 1].id);
+  const result = g.lastOutcome.results[0];
+  if (boom) {
+    g.lastOutcome.event = engine.EVENT_TEMPLATES.find(e => e.id === 'riches');
+    result.eventDelta = 10;
+  } else {
+    result.lostCount = 1;
+    result.totalDelta = -5;
+  }
+  return [page(g), g.lastOutcome];
+}
+
+test('winning even on a hit celebrates with the win cue', () => {
+  const [ui, outcome] = finish(true);
+  ui.presentEventOutcome(outcome);
+  assert.ok(ui.cues.includes('jump'));
+  assert.ok(ui.cues.includes('playWin'));
+});
+
+test('rival victory even on a boom only tilts', () => {
+  const [ui, outcome] = finish(false, true);
+  ui.presentEventOutcome(outcome);
+  assert.deepEqual(ui.cues.filter(c => ['jump', 'tilt', 'playWin'].includes(c)), ['tilt']);
+  assert.deepEqual(ui.reactions, []);
+});
+
+test('reduced motion and Sound off suppress match effects', () => {
+  for (const human of [true, false]) {
+    const [ui, outcome] = finish(human, true);
+    ui.window.matchMedia = () => ({ matches: true });
+    ui.audio.muted = true;
+    ui.presentEventOutcome(outcome);
+    assert.deepEqual(ui.cues.filter(c => ['jump', 'tilt', 'playWin'].includes(c)), []);
+    assert.deepEqual(ui.reactions, []);
+  }
+});
+
+function deliver(reduced) {
+  storage();
+  const g = engine.createGame({ pace: 'endless', seed: 22 });
+  g.farmStand.completedOrders = 1;
+  g.farmStand.currentOrder.items = [{ fruitId: 'apple', count: 1 }];
+  g.players[0].groves = [{ id: 1, fruitId: 'apple' }];
+  const ui = page(g);
+  ui.window.matchMedia = () => ({ matches: reduced });
+  ui.renderAll();
+  ui.$('farm-stand-widget').children.at(-1).children.at(-1).click();
+  assert.equal(g.farmStand.completedOrders, 2);
+  return ui;
+}
+
+test('delivery crossing a tier shows gold tier name, jump and chime', () => {
+  const ui = deliver(false);
+  const pop = ui.$('float-layer').children[0];
+  assert.match(pop.textContent, /Striped Awning Stall/);
+  assert.match(pop.className, /gold/);
+  assert.match(read('styles.css'), /\.float-pop\.gold\s*\{[^}]*background:\s*#ffda63/);
+  assert.ok(ui.cues.includes('jump'));
+  assert.ok(ui.cues.includes('playWin'));
+});
+
+test('reduced motion retains the upgrade name without jumping', () => {
+  const ui = deliver(true);
+  assert.ok(!ui.cues.includes('jump'));
+  assert.match(ui.$('float-layer').children[0].textContent, /Striped Awning Stall/);
+});
+
+test('trade badge requires an accepted income gain and available trade', () => {
+  const g = engine.createGame({ seed: 22, mode: 'classic' });
+  g.round = 2;
+  const [human, owl, fox] = g.players;
+  human.groves = [{ id: 1, fruitId: 'olive' }];
+  owl.groves = [{ id: 2, fruitId: 'cherry' }];
+  fox.groves = [{ id: 3, fruitId: 'apple' }];
+  const ui = page(g);
+  function badge() {
+    const snapshot = () => structuredClone({ ...engine.serializeState(g), savedAt: 0 });
+    const before = snapshot();
+    ui.renderActionDock();
+    assert.deepEqual(snapshot(), before);
+    return ui.$('btn-trade').children.some(n => n.textContent === '+$ deal');
+  }
+  assert.equal(badge(), true);
+  human.tradedThisRound = true;
+  assert.equal(badge(), false);
+  human.tradedThisRound = false;
+  fox.groves = [];
+  assert.equal(badge(), false); // owl accepts, human gains nothing
+  owl.groves[0].fruitId = 'apple';
+  human.groves[0].fruitId = 'pear';
+  assert.equal(badge(), false); // profitable but refused
+});
+
+test('844x390 trade card scrolls without shrinking the grid or clipping lists', () => {
+  const css = read('styles.css');
+  const short = css.split('@media (max-height: 520px)')[1] || '';
+  assert.match(short, /\.trade-modal-card\s*\{[^}]*overflow-y: auto/);
+  assert.match(short, /\.trade-grid\s*\{[^}]*flex: none/);
+  assert.match(short, /\.trade-list\s*\{[^}]*max-height: none/);
+});
+
+test('reduced motion keeps the guidance hand at the source', () => {
+  const js = read('little-sprouts.js');
+  const hand = { style: {}, append() {}, animate() { assert.fail('moving hand'); } };
+  const fly = runInNewContext(js.slice(js.indexOf('function fly('), js.indexOf('function showHint(')) + 'fly',
+    { element: () => hand, picture() {}, window: { matchMedia: () => ({ matches: true }) } });
+  const host = { append(item) { this.item = item; } };
+  fly(host, 'hand', { x: 10, y: 20 }, { x: 50, y: 60 }, 1600);
+  assert.equal(host.item, hand);
+  assert.equal(hand.style.left, '10px');
+});
+
+test('reduced motion leaves petals visible and stationary', () => {
+  const css = read('little-sprouts.css').split('@media (prefers-reduced-motion: reduce)')[1] || '';
+  assert.match(css, /\.sprout-petal\s*\{[^}]*animation: none/);
+  assert.match(css, /\.sprout-petal\s*\{[^}]*top: [0-9]/);
+});
+
+test('reduced motion suppresses 3D storm shudder', async () => {
+  const { Orchard3DDiorama } = await import('../orchard-3d-stage.js');
+  globalThis.window = { matchMedia: () => ({ matches: true }) };
+  try {
+    const stage = new Orchard3DDiorama(null);
+    stage.clock = { getElapsedTime: () => 1 };
+    stage.triggerStormShake();
+    assert.equal(stage.stormShakeUntil, 0);
+  } finally { delete globalThis.window; }
+});
+
+test('human finish overrides the round voice with the farmer safe line', () => {
+  const [ui, outcome] = finish(true);
+  ui.presentEventOutcome(outcome);
+  assert.deepEqual(ui.reactions, [[outcome.results[0].charId, 'safe']]);
+});
+
+test('rival tilt ends before standings and cancels a prior jump', async () => {
+  const { Orchard3DDiorama } = await import('../orchard-3d-stage.js');
+  const stage = new Orchard3DDiorama(null);
+  stage.clock = { getElapsedTime: () => 1 };
+  stage.triggerCelebrate();
+  stage.triggerTilt();
+  assert.equal(stage.celebrateUntil, 0);
+  assert.ok(stage.tiltUntil > 1 && stage.tiltUntil <= 1.9);
+});
+
 function rivalWin() {
   const g = engine.createGame({ seed: 22 });
   g.players[1].bucks = 100;
@@ -182,6 +338,7 @@ test('final save survives before and after presentation, resumes standings and c
   const resumed = page();
   resumed.refreshResumeButton();
   assert.equal(resumed.$('btn-resume-game').classList.contains('hidden'), false);
+  assert.match(resumed.$('btn-resume-game').textContent, /View Last Result/);
   resumed.$('btn-resume-game').click();
   assert.equal(resumed.getTopOpenModalId(), 'gameover-modal');
   assert.equal(resumed.$('gameover-standings').children.length, g.players.length);
@@ -191,6 +348,8 @@ test('final save survives before and after presentation, resumes standings and c
   assert.equal(next.phase, 'action');
   assert.equal(next.pace, 'endless');
   assert.equal(next.round, g.round + 1);
+  resumed.refreshResumeButton();
+  assert.match(resumed.$('btn-resume-game').textContent, /Resume/);
 });
 
 test('resuming before the final presentation still awards the win trophy', () => {
@@ -234,7 +393,7 @@ test('rival victory has no win cue', () => {
 const headers = read('scripts/build.mjs');
 test('OpenGame frame ancestors', () => {
   assert.equal(headers.match(/frame-ancestors [^;]+/)[0],
-    "frame-ancestors 'self' https://opengame.io https://*.opengame.io https://*.opengame.gg");
+    "frame-ancestors 'self' https://opengame.io https://*.opengame.io https://opengame.gg https://*.opengame.gg");
 });
 test('no conflicting frame deny', () => assert.ok(!headers.includes('X-Frame-Options')));
 

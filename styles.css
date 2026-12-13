@@ -683,6 +683,7 @@ html, body {
   animation: floatUp 1.5s ease-out forwards;
 }
 
+.float-pop.gold { background: #ffda63; color: #492b0d; border-color: #fff2b0; }
 .float-pop.neg { color: #ff9c96; border-color: #ff7a72; }
 
 @keyframes floatUp {
@@ -1655,6 +1656,8 @@ html, body {
   flex-shrink: 0;
 }
 
+#btn-trade .trade-deal-badge { margin-left: 4px; }
+
 .trade-deal-badge {
   font-size: 0.69rem;
   font-weight: 800;
@@ -2148,3 +2151,10 @@ html, body {
 
 #btn-sprouts { min-height: 88px; min-width: 88px; font-size: 1.1rem; }
 body:has(#little-sprouts) > .app-shell { display: none; }
+
+/* Let the whole dialog scroll when its header and footer crowd out the lists. */
+@media (max-height: 520px) {
+  .trade-modal-card { overflow-y: auto; }
+  .trade-grid { flex: none; }
+  .trade-list { max-height: none; }
+}
