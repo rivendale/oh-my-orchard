@@ -608,12 +608,14 @@ function renderCharacterPicker() {
 }
 
 function startSprouts() {
+  audio.cancelPendingReaction();
   closeModal('start-modal', { restoreFocus: false });
   openSprouts(diorama, audio, () => openModal('start-modal'));
 }
 
 function startNewGame() {
   if ($('sel-mode').value === 'sprouts') return startSprouts();
+  audio.cancelPendingReaction();
   clearPendingTimers();
   audio.playPlant();
   const mode = $('sel-mode').value;
@@ -1693,7 +1695,8 @@ function presentEventOutcome(outcome) {
   const badge = $('event-verdict');
   badge.className = `event-verdict ${tone}`;
   badge.textContent = text;
-  if (!winnerId) audio.playReaction(humanRes.charId, tone === 'boom' ? 'safe' : tone);
+  if (winnerId) audio.cancelPendingReaction();
+  else audio.playReaction(humanRes.charId, tone === 'boom' ? 'safe' : tone);
   $('event-title').textContent = `Round ${outcome.round} · ${event.name}`;
   $('event-details').open = false;
   const activeDesc = renderEventRule(event, humanRes.receipt.stormUnit);

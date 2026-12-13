@@ -302,6 +302,8 @@ function narrator(audio) {
     silence(quiet);
   }
   async function say(lines, quiet, done) {
+    // Automatic hints can replace speech without going through pause().
+    if (cancelWait) stop(quiet);
     const request = version;
     let played = false;
     try {

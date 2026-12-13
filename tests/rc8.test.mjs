@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { OrchardAudio } from '../audio.js';
 import * as engine from '../engine.js';
 import * as roundView from '../round-view.js';
 import * as card from '../event-card.js';
@@ -12,7 +13,7 @@ const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8'
 const source = read('app.js');
 
 // Run the app's wiring, rendering and dice callbacks with a manual animation clock.
-function page(game = engine.createGame({ seed: 22 }), reduced = false) {
+function page(game = engine.createGame({ seed: 22 }), reduced = false, audioOverride) {
   class Element {
     children = [];
     style = {};
@@ -62,7 +63,7 @@ function page(game = engine.createGame({ seed: 22 }), reduced = false) {
   const cues = [], reactions = [], weather = [];
   const diorama = { setSeason() {}, triggerCelebrate() { cues.push('jump'); },
     triggerTilt() { cues.push('tilt'); }, triggerStormShake() {}, syncState(data) { this.data = data; } };
-  const audio = new Proxy({ muted: false }, { get: (target, name) => name in target ? target[name]
+  const audio = audioOverride ?? new Proxy({ muted: false }, { get: (target, name) => name in target ? target[name]
     : (...args) => name === 'playReaction' ? reactions.push(args) : cues.push(name) });
   const ui = runInNewContext(source.slice(source.indexOf('let view3dEnabled'), source.indexOf('view3dEnabled = diorama.init()')) + `
     state = game;
@@ -200,6 +201,49 @@ test('rival victory even on a boom only tilts', () => {
   assert.deepEqual(ui.cues.filter(c => ['jump', 'tilt', 'playWin'].includes(c)), ['tilt']);
   assert.deepEqual(ui.reactions, []);
 });
+
+for (const boundary of ['rival victory', 'new game']) {
+  test('deferred boom reaction is discarded on ' + boundary, async () => {
+    storage();
+    const g = engine.createGame({ seed: 22 });
+    g.eventDeck = [event('riches')];
+    const safe = g.players[0].charId + '-safe';
+    const load = Promise.withResolvers();
+    const played = [];
+    let ready = false, requested;
+    const audio = Object.assign(new OrchardAudio(), {
+      unlock() {}, duckAmbience() {}, setSeason() {}, playPlant() {}, playPop() {},
+      bankReady: Promise.resolve(),
+      bank: {
+        voiceLoads: { get(id) { requested = id; return load.promise; } },
+        hasVoice: id => ready && id === safe,
+        playVoice: id => played.push(id),
+      },
+    });
+    const ui = page(g, false, audio);
+    ui.presentEventOutcome(engine.resolveRound(g));
+    await Promise.resolve();
+    assert.equal(requested, safe);
+    if (boundary === 'rival victory') {
+      engine.advanceToNextRound(g);
+      g.players[1].bucks = 100;
+      g.targets = { groves: 1, bucks: 50, endless: false };
+      ui.presentEventOutcome(engine.resolveRound(g));
+      assert.equal(g.winnerId, g.players[1].id);
+      ui.run(900);
+      assert.equal(ui.getTopOpenModalId(), 'gameover-modal');
+    } else {
+      ui.$('sel-mode').value = 'living';
+      ui.$('sel-pace').value = 'sprint';
+      ui.$('btn-start-game').click();
+      assert.notEqual(ui.getState(), g);
+    }
+    ready = true;
+    load.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(played, []);
+  });
+}
 
 test('reduced motion and Sound off suppress match effects', () => {
   for (const human of [true, false]) {
