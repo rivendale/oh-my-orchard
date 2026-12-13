@@ -11,7 +11,7 @@ export function start() {
 
 function emptyPlot() {
   return { step: 'plant', fruit: null, offer: fruits, pats: null, drops: 0,
-    sky: null, listenedPlant: false, cleared: [], picked: [], hint: false };
+    sky: null, firstListen: null, cleared: [], picked: [], hint: false };
 }
 
 function plant(s, random) {
@@ -67,7 +67,7 @@ export function tap(s, action, random = Math.random, listened = true) {
     return { ...s, hint: true, feedback: action === 'plum' && s.fruit === 'apple' ? [20] : [] };
   }
   const next = { ...s, turns: s.turns + 1, listened: s.listened + Number(listened && !s.hint),
-    hint: false, feedback: [] };
+    firstListen: null, hint: false, feedback: [] };
   if (s.step === 'plant' && (s.open || s.focus !== 'Listen & Plant')) return { ...next, step: 'water' };
   if (s.step === 'water') {
     return { ...next, step: s.open ? 'growing' : s.focus === 'Plan Ahead' ? 'harvest' : 'wait', feedback: [11] };
@@ -116,7 +116,7 @@ export function interact(s, id, destination, listened = true) {
       : positions.includes(id) ? 'basket' : weather.includes(id) ? 'sky' : null;
     if (!goal || destination !== goal) return s;
   }
-  const current = { ...s, feedback: [] };
+  const current = { ...s, firstListen: s.firstListen ?? (listened && !s.hint), feedback: [] };
   switch (s.step) {
     case 'plant':
       if (s.pats == null) {
@@ -124,12 +124,11 @@ export function interact(s, id, destination, listened = true) {
         if (!s.open && id !== s.fruit) {
           return guided(s) ? tap(s, id) : { ...s, feedback: [] };
         }
-        return { ...current, fruit: id, pats: 0, hint: false, listenedPlant: listened && !s.hint };
+        return { ...current, fruit: id, pats: 0, hint: false };
       }
       if (id !== 'pat') return s;
       current.pats++;
       if (current.pats < 2) return current;
-      listened = s.listenedPlant;
       break;
     case 'water':
       if (id !== 'water') return s;
@@ -148,7 +147,7 @@ export function interact(s, id, destination, listened = true) {
     }
     default: return tap(s, id);
   }
-  const pending = tap(current, answer(current), Math.random, listened);
+  const pending = tap(current, answer(current), Math.random, current.firstListen);
   return { ...current, pending, feedback: pending.feedback, baskets: pending.baskets };
 }
 
@@ -279,46 +278,64 @@ function picture(id, tree = false) {
 
 // Each new action cancels the entire old queue, including pending decodes.
 function narrator(audio) {
-  let version = 0, source, finish;
-  // unlock() already started bank.init(). Wait for its manifest without
-  // starting a second preload of every strategy sound.
-  async function waitForBank(request) {
-    while (audio.bank && !audio.bank.manifestReady && version === request) {
-      await new Promise(resolve => setTimeout(resolve, 25));
-    }
+  let version = 0, source, cancelWait;
+  // Bound each wait and release it immediately when a new action interrupts speech.
+  function bounded(promise) {
+    let timer;
+    return new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('Speech timeout')), 6000);
+      cancelWait = () => resolve(false);
+      Promise.resolve(promise).then(resolve, reject);
+    }).finally(() => clearTimeout(timer));
   }
-  function stop(quiet) {
-    version++;
+  function silence(quiet) {
     if (source) {
       source.onended = null;
       source.stop();
       source = null;
-      finish();
     }
     background(audio, quiet ? 0 : 1);
   }
+  function stop(quiet) {
+    version++;
+    cancelWait?.();
+    silence(quiet);
+  }
   async function say(lines, quiet, done) {
     const request = version;
-    await waitForBank(request);
-    for (const id of lines) {
-      if (request !== version) return;
-      const file = audio.bank?.manifest?.narrator?.[id];
-      if (!file || audio.muted) continue;
-      const buffer = await audio.bank._decodeFile(file);
-      if (request !== version) return;
-      if (!buffer) continue;
-      await new Promise(resolve => {
-        finish = resolve;
+    let played = false;
+    try {
+      // unlock() already started the bank. Never start a second preload.
+      if (audio.bank && !audio.bank.manifestReady) {
+        await bounded(audio.bankReady);
+        if (version !== request) return false;
+      }
+      for (const id of lines) {
+        // The prompt is last. Earlier feedback cannot earn listening credit.
+        played = false;
+        const file = audio.bank?.manifest?.narrator?.[id];
+        if (!file || audio.muted) continue;
+        const buffer = await bounded(audio.bank._decodeFile(file));
+        if (version !== request) return false;
+        if (!buffer || audio.muted) continue;
         source = speak(audio, buffer, quiet);
-        const restore = source.onended;
-        source.onended = () => {
-          restore();
-          source = null;
-          resolve();
-        };
-      });
+        played = await bounded(new Promise(resolve => {
+          source.onended = () => resolve(!audio.muted);
+        }));
+        if (version !== request) return false;
+        source = null;
+        background(audio, quiet ? 0 : 1);
+      }
+    } catch {
+      // A broken clip or stalled audio device must never lock the next task.
+      if (version === request) silence(quiet);
+    } finally {
+      if (version === request) {
+        cancelWait = null;
+        done(played);
+      }
     }
-    if (request === version) done();
+    return played;
   }
   return { say, stop };
 }
@@ -612,6 +629,12 @@ export function openSprouts(stage, audio, exit) {
   let state = start();
   const settings = { quiet: false, wait: 8, focus: state.focus };
   const scene = meadow(stage, root);
+  const strategyMuted = audio.muted;
+  function enableSpeech() {
+    if (audio.muted) audio.toggleMute();
+    else audio.unlock();
+  }
+  enableSpeech();
   const voice = narrator(audio);
   const field = element('div', 'sprout-field');
   root.append(field);
@@ -636,13 +659,17 @@ export function openSprouts(stage, audio, exit) {
   function parent() {
     pause();
     paused = true;
-    parentCorner(root, state, settings, voice.stop, () => {
+    parentCorner(root, state, settings, quiet => {
+      enableSpeech();
+      voice.stop(quiet);
+    }, () => {
       paused = false;
       state = { ...state, focus: settings.focus };
       if (state.pending) state.pending = { ...state.pending, focus: settings.focus };
       render();
     }, () => {
       voice.stop(false);
+      if (audio.muted !== strategyMuted) audio.toggleMute();
       slot.replaceWith(canvas);
       leaving = true;
       root.close();
@@ -672,7 +699,7 @@ export function openSprouts(stage, audio, exit) {
     pause();
     heard = false;
     const since = performance.now();
-    voice.say(lines, settings.quiet, () => {
+    voice.say(lines, settings.quiet, played => {
       if (state.pending) {
         function finish() {
           const elapsed = performance.now() - since;
@@ -687,7 +714,7 @@ export function openSprouts(stage, audio, exit) {
         finish();
         return;
       }
-      heard = first && lines.length > 0;
+      heard = first && played;
       if (state.step === 'picnic' && !settings.quiet && audio.ctx && !audio.muted) audio.playWin();
       if (!correct) return;
       scene.tilt(true);

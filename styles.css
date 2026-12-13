@@ -663,16 +663,19 @@ html, body {
 
 .float-layer {
   position: absolute;
-  inset: 0;
+  inset: 18% 0 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
   pointer-events: none;
-  z-index: 10;
+  z-index: 16;
 }
 
 .float-pop {
-  position: absolute;
-  left: 50%;
-  top: 42%;
-  transform: translateX(-50%);
+  flex: none;
+  max-width: 95%;
+  text-align: center;
   font-size: 1.45rem;
   font-weight: 900;
   padding: 6px 16px;
@@ -687,9 +690,9 @@ html, body {
 .float-pop.neg { color: #ff9c96; border-color: #ff7a72; }
 
 @keyframes floatUp {
-  0% { opacity: 0; transform: translate(-50%, 16px) scale(0.85); }
-  18% { opacity: 1; transform: translate(-50%, 0) scale(1.04); }
-  100% { opacity: 0; transform: translate(-50%, -48px) scale(1); }
+  0% { opacity: 0; transform: translateY(16px); }
+  18% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-48px); }
 }
 
 /* PRONOUNCED 3D WOODEN DICE TRAY */
@@ -2132,6 +2135,10 @@ html, body {
 /* Wide but short screens (OpenGame's 1140x600 desktop embed, 1366x640 laptops): keep the side-by-side layout and
    tighten the chrome, so the HUD, the stage, the saplings, the actions and Next Round fit with no page scroll. */
 @media (width > 1040px) and (521px <= height <= 700px), (width > 960px) and (560px <= height <= 700px) {
+  .sidebar .rival-list {
+    max-height: 32vh;
+    overflow-y: auto;
+  }
   .topbar { padding: 4px 12px; gap: 5px 10px; }
   .brand-avatar { width: 30px; height: 30px; }
   .brand-title { font-size: 1rem; }

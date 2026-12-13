@@ -12,7 +12,7 @@ const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8'
 const source = read('app.js');
 
 // Run the app's wiring, rendering and dice callbacks with a manual animation clock.
-function page(game = engine.createGame({ seed: 22 })) {
+function page(game = engine.createGame({ seed: 22 }), reduced = false) {
   class Element {
     children = [];
     style = {};
@@ -29,10 +29,10 @@ function page(game = engine.createGame({ seed: 22 })) {
     appendChild(node) { this.children.push(node); }
     append(...nodes) { this.children.push(...nodes); }
     replaceChildren(...nodes) { this.children = nodes; }
-    addEventListener(type, fn) { this[type] = () => fn({ currentTarget: this }); }
+    addEventListener(type, fn) { this[type] = () => fn({ currentTarget: this, target: this }); }
     querySelectorAll() { return []; }
     querySelector() {}
-    setAttribute() {}
+    setAttribute(key, value) { this[key] = value; }
     getAttribute() {}
     removeAttribute() {}
     remove() {}
@@ -53,25 +53,26 @@ function page(game = engine.createGame({ seed: 22 })) {
   const callbacks = new Map();
   let frame;
   const window = {
-    matchMedia: () => ({ matches: false, addEventListener() {} }),
-    addEventListener() {},
+    matchMedia: query => ({ matches: reduced && query.includes('reduced-motion'), addEventListener() {} }),
+    addEventListener(key, fn) { this[key] = fn; },
     requestAnimationFrame(fn) { frame = fn; },
     setTimeout(fn, ms) { callbacks.set(ms, fn); return ms; },
     clearTimeout(ms) { callbacks.delete(ms); },
   };
-  const cues = [], reactions = [];
+  const cues = [], reactions = [], weather = [];
   const diorama = { setSeason() {}, triggerCelebrate() { cues.push('jump'); },
-    triggerTilt() { cues.push('tilt'); }, triggerStormShake() {} };
+    triggerTilt() { cues.push('tilt'); }, triggerStormShake() {}, syncState(data) { this.data = data; } };
   const audio = new Proxy({ muted: false }, { get: (target, name) => name in target ? target[name]
     : (...args) => name === 'playReaction' ? reactions.push(args) : cues.push(name) });
   const ui = runInNewContext(source.slice(source.indexOf('let view3dEnabled'), source.indexOf('view3dEnabled = diorama.init()')) + `
     state = game;
     wireEvents();
-    ({ $, getState: () => state, persistLiveGame, presentEventOutcome, renderAll, renderActionDock,
+    ({ $, showFloat, renderCharacterPicker, openInventoryModal, renderHud, getState: () => state, persistLiveGame, presentEventOutcome, renderAll, renderActionDock,
        renderTurnRiskStrip, structurePaybackNote, refreshResumeButton, getTopOpenModalId })
   `, { ...engine, ...roundView, ...card, ...banter, ...trophies, document, window, game,
-    HTMLElement: Element, performance, audio, diorama, turntable: { setVisible() {}, showCharacter() {} }, vfx: { setMode() {} } });
-  return { ...ui, cues, reactions, window, audio, run: ms => callbacks.get(ms)(), land: () => frame(performance.now() + 2000) };
+    HTMLElement: Element, performance: { now: () => 0 }, audio, diorama, turntable: { setVisible() {}, showCharacter() {} }, vfx: { setMode(id) { weather.push(id); } } });
+  return { ...ui, cues, reactions, weather, window, callbacks, diorama, audio,
+    frame: ms => frame(ms), run: ms => callbacks.get(ms)(), land: () => frame(2000) };
 }
 
 function storage() {
@@ -420,3 +421,160 @@ for (const [label, actual, expected] of [
   ['Open Graph', read('index.html').split('og:description')[1].split('>')[0], 'Eight animated valley events'],
   ['README', read('README.md').split('Almanac forecast')[1].split(')')[0], 'rounds'],
 ]) test(label, () => assert.ok(actual.includes(expected), actual));
+
+const event = id => engine.EVENT_TEMPLATES.find(e => e.id === id);
+function storm(count = 1) {
+  const g = engine.createGame({ seed: 22 });
+  g.eventDeck = [event('frost')];
+  g.players[0].groves = Array.from({ length: count }, (_, slot) => ({ id: slot + 1, slot, fruitId: 'olive' }));
+  return g;
+}
+
+for (const count of [1, 2]) test('M6 Scarecrow protects first of ' + count, () => {
+  const g = storm(count), human = g.players[0];
+  human.structures.push('scarecrow');
+  const ui = page(g);
+  ui.diorama.ready = true;
+  ui.renderAll();
+  const rows = engine.getOrchardSummary(human, g, g.eventDeck[0]).rows;
+  assert.equal(rows.find(r => r.fruitId === 'olive').isThreatened, count > 1);
+  const plots = ui.$('plots-layer').children;
+  for (let i = 0; i < count; i++) {
+    assert.equal(plots[i].children[1].children[0].includes('⚠'), i > 0);
+    assert.equal(ui.diorama.data.threatenedIds.has(i + 1), i > 0);
+  }
+});
+
+test('M7 insured pre-roll inventory shows claim', () => {
+  storage();
+  const ui = page(storm());
+  ui.getState().round = 2;
+  ui.$('btn-insure').click();
+  assert.ok(ui.getState().players[0].insured);
+  ui.openInventoryModal();
+  const note = ui.$('inventory-exposure-note').textContent;
+  assert.match(note, /insured.*\+\$5/i);
+  assert.doesNotMatch(note, /penalty/);
+});
+
+for (const path of ['btn-close-reel', 'btn-test-dice', 'Escape', 'reel-modal']) {
+  test('M8 restore weather on ' + path, () => {
+    const g = storm();
+    g.phase = 'event';
+    g.currentEvent = event('sunny');
+    const ui = page(g);
+    ui.$('btn-reel').click();
+    ui.$('reel-grid').children[0].click();
+    if (path === 'Escape') ui.window.keydown({ key: path, preventDefault() {} });
+    else ui.$(path).click();
+    assert.equal(ui.weather.at(-1), 'sunny');
+    assert.equal(ui.getTopOpenModalId(), null);
+  });
+}
+
+test('M9 reduced die fades on its landing face', () => {
+  const ui = page(storm(), true);
+  ui.$('btn-test-dice').click();
+  const cube = ui.$('dice-cube');
+  ui.frame(100);
+  const wrap = ui.$('dice-cube-wrap');
+  const mid = cube.style.transform, opacity = Number(wrap.style.opacity);
+  assert.equal(cube.style.opacity, undefined, 'opacity flattens the 3D faces');
+  ui.land();
+  assert.equal(mid, cube.style.transform);
+  assert.ok(opacity > 0 && opacity < 1);
+  assert.equal(Number(wrap.style.opacity), 1);
+});
+
+const css = read('styles.css');
+test('M11 farmer list scrolls independently on short desktops', () => {
+  const rules = css.match(/\.sidebar \.rival-list\s*\{([^}]*)/s)?.[1] ?? '';
+  assert.match(rules, /max-height:\s*\d+vh/);
+  assert.match(rules, /overflow-y:\s*auto/);
+});
+for (const count of [0, 1, 2]) test('M14 finite forecast with ' + count + ' cards', () => {
+  const g = storm();
+  g.eventDeck = Array(count).fill(event('frost'));
+  if (count === 2) g.players[0].structures.push('weather-vane');
+  const ui = page(g);
+  ui.renderHud();
+  const forecast = ui.$('hud-forecast').textContent;
+  assert.match(forecast, /reshuffles soon/i);
+  if (count) assert.ok(forecast.includes(event('frost').name));
+});
+
+test('N1 queued floats occupy separate rows', () => {
+  const ui = page();
+  ui.showFloat('one');
+  ui.showFloat('two');
+  ui.run(420);
+  assert.equal(ui.$('float-layer').children.length, 2);
+  assert.match(css.match(/\.float-layer\s*\{([^}]*)/s)[1], /flex-direction:\s*column/);
+  assert.doesNotMatch(css.match(/\.float-pop\s*\{([^}]*)/s)[1], /position:\s*absolute/);
+});
+test('N2 new game removes mounted and pending floats', () => {
+  storage();
+  const ui = page();
+  ui.showFloat('old');
+  ui.showFloat('queued');
+  ui.$('sel-mode').value = 'living';
+  ui.$('sel-pace').value = 'sprint';
+  ui.$('btn-start-game').click();
+  assert.equal(ui.$('float-layer').children.length, 0);
+  assert.ok(!ui.callbacks.has(420));
+  ui.showFloat('fresh');
+  assert.equal(ui.$('float-layer').children[0].textContent, 'fresh');
+});
+test('N5 farmer selection updates pressed state', () => {
+  const ui = page();
+  ui.renderCharacterPicker();
+  const grid = ui.$('char-grid');
+  grid.children[2].click();
+  grid.children.forEach((btn, i) => assert.equal(btn['aria-pressed'], String(i === 2)));
+});
+test('#35.2 float stays above dice', () => {
+  const z = selector => Number(css.split(selector + ' {')[1].split('}')[0].match(/z-index:\s*(\d+)/)[1]);
+  assert.ok(z('.float-layer') > z('.dice-overlay'));
+});
+test('#35.3 app delays planting roll by 650 ms', () => {
+  storage();
+  const ui = page();
+  ui.renderAll();
+  ui.$('nursery-group').children[0].click();
+  assert.ok(ui.callbacks.has(650), 'missing 650 ms callback');
+  assert.equal(ui.getState().phase, 'action');
+  ui.run(650);
+  assert.ok(ui.cues.includes('playDiceRoll'));
+});
+
+for (const tone of ['sunny', 'riches', 'hit', 'safe', 'insured', 'receipt']) {
+  test('#35 app presents ' + tone, () => {
+    storage();
+    const g = storm();
+    const boom = ['sunny', 'riches'].includes(tone);
+    if (boom) g.eventDeck = [event(tone)];
+    const outcome = engine.resolveRound(g);
+    const human = outcome.results[0];
+    human.lostCount = Number(['hit', 'insured'].includes(tone));
+    human.insured = tone === 'insured';
+    const ui = page(g);
+    ui.presentEventOutcome(outcome);
+    if (tone === 'receipt') {
+      assert.ok(human.receiptLine);
+      assert.equal(ui.$('event-receipt').textContent, 'Your Round 1 Receipt: ' + human.receiptLine);
+      assert.doesNotMatch(ui.$('event-receipt').className, /hidden/);
+    } else assert.deepEqual(ui.reactions, [[human.charId, boom ? 'safe' : tone]]);
+  });
+}
+
+test('#35.5 empty Sunny Day die stamp', () => {
+  storage();
+  const g = storm(0);
+  g.round = 2;
+  g.eventDeck = [event('sunny')];
+  const ui = page(g);
+  ui.$('btn-work').click();
+  ui.run(360);
+  ui.land();
+  assert.match(ui.$('dice-verdict').textContent, /SUNNY DAY/);
+});

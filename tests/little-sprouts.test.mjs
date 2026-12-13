@@ -215,7 +215,7 @@ check('plot switches move only tree data in either direction', api => {
   const planted = api.interact(meadow, 'pear');
   const next = api.selectPlot(planted, 1);
   assert.deepEqual(next.other, {
-    ...meadow.other, fruit: 'pear', pats: 0, listenedPlant: true,
+    ...meadow.other, fruit: 'pear', pats: 0, firstListen: true,
   });
   // Even a stale whole-state snapshot must not roll back shared progress.
   const shared = { baskets: 3, turns: 7, listened: 5, friend: 'wise-owl', focus: 'Plan Ahead' };
@@ -259,7 +259,7 @@ check('only offered seeds and the current action count toward a turn', api => {
   const later = api.interact({ ...s, baskets: 1 }, wrong);
   assert.equal(later.hint, false);
   assert.equal(later.pats, null);
-  assert.equal(api.interact(s, s.fruit, undefined, false).listenedPlant, false);
+  assert.equal(api.interact(s, s.fruit, undefined, false).firstListen, false);
   const planted = api.interact(hinted, s.fruit);
   assert.equal(api.prompt(planted), null);
   assert.equal(api.interact(planted, s.fruit), planted);
@@ -397,4 +397,130 @@ check('open play renders both planted trees', async ({ meadow, interact, selectP
   const first = interact(replay(api), 'pear');
   assert.deepEqual(frame(first), ['pear']);
   assert.deepEqual(frame(interact(selectPlot(first, 1), 'olive')).sort(), ['olive', 'other-pear']);
+});
+
+for (const [step, actions] of [
+  ['water', ['water', 'water', 'water']],
+  ['wait', ['goose-a', 'goose-b']],
+  ['harvest', ['left', 'top', 'right']],
+]) check('M4 first interaction decides ' + step, ({ interact, start, tap }) => {
+  for (const first of [true, false]) {
+    let s = { ...tap(start(), 'play'), step, sky: 'scarecrow' };
+    actions.forEach((id, i) => { s = interact(s, id, undefined, i ? !first : first); });
+    assert.equal(s.pending.listened, Number(first));
+  }
+});
+
+import { runInNewContext } from 'node:vm';
+
+// Drive the actual dialogue and Web Audio callbacks without a browser or real time.
+function listeningRoom(fault) {
+  const timers = new Map();
+  let now = 0, source;
+  async function advance(ms) {
+    const end = now + ms;
+    for (;;) {
+      await new Promise(resolve => setImmediate(resolve));
+      const next = [...timers].sort((a, b) => a[1] - b[1])[0];
+      if (!next || next[1] > end) break;
+      timers.delete(next[0]);
+      now = next[1];
+      next[0]();
+    }
+    now = end;
+  }
+  class Node {
+    children = [];
+    dataset = {};
+    append(...items) { this.children.push(...items); }
+    replaceChildren() { this.children = []; }
+    replaceWith() {}
+    remove() {}
+    setAttribute() {}
+    addEventListener() {}
+    showModal() {}
+    close(returnValue) { this.returnValue = returnValue; this.onclose({ target: this }); }
+  }
+  const document = { createElement: () => new Node(), createComment: () => new Node(), body: new Node() };
+  const bus = { gain: { cancelScheduledValues() {}, setValueAtTime() {} } };
+  const audio = {
+    muted: fault === 'muted', toggleMute() { this.muted = !this.muted; }, unlock() {},
+    musicDuck: bus, ambienceDuck: bus,
+    ctx: { currentTime: 0, createBufferSource() {
+      source = { connect() {}, start() {}, stop() { this.stopped = true; } };
+      return source;
+    } },
+    bankReady: fault === 'manifest' ? new Promise(() => {}) : Promise.resolve(),
+    bank: {
+      manifestReady: fault !== 'manifest', manifest: { narrator: { 1: fault === 'missing' ? null : 'file', 2: 'intro' } },
+      _decodeFile: () => fault === 'decode' ? new Promise(() => {}) : fault === 'bad' ? null : {},
+    },
+  };
+  const code = readFileSync(new URL('../little-sprouts.js', import.meta.url), 'utf8').replaceAll('export ', '');
+  const api = runInNewContext(code.replace(/render\(\);\s*}\s*$/, 'render(); return () => heard; }') + '\n({ narrator, openSprouts })', {
+    document, performance: { now: () => now },
+    setTimeout(fn, delay) { timers.set(fn, now + Math.max(delay, 50)); return fn; },
+    clearTimeout: fn => timers.delete(fn),
+  });
+  return { audio, advance, source: () => source, voice: api.narrator(audio), enter() {
+    this.heard = api.openSprouts({ canvas: new Node(), sproutPlot: () => null }, audio, () => {});
+    return document.body.children[0];
+  } };
+}
+
+test('M1 restore speech on entry, parent choice and strategy mute on exit', async () => {
+  const room = listeningRoom('muted');
+  const root = room.enter();
+  assert.equal(room.audio.muted, false);
+  root.children[2].onkeydown({ key: 'Enter', preventDefault() {} });
+  await room.advance(1500);
+  const parent = root.children.at(-1);
+  room.audio.muted = true;
+  parent.children[1].children[1].onclick();
+  assert.equal(room.audio.muted, false);
+  parent.children.at(-1).onclick();
+  assert.equal(room.audio.muted, true);
+});
+
+for (const fault of ['muted', 'missing', 'bad', 'played', 'manifest', 'decode', 'ended']) {
+  test('M2/M3 narrator reports playback within six seconds: ' + fault, async () => {
+    const room = listeningRoom(fault);
+    let result = 'pending';
+    const playback = room.voice.say([1], false, played => { result = played; });
+    await room.advance(0);
+    if (fault === 'played') room.source().onended();
+    await room.advance(6100);
+    assert.equal(result, fault === 'played');
+    assert.equal(await playback, result);
+    if (fault === 'ended') assert.ok(room.source().stopped);
+  });
+}
+test('M2 intro alone cannot earn prompt credit', async () => {
+  const room = listeningRoom('missing');
+  let result;
+  room.voice.say([2, 1], false, played => { result = played; });
+  await room.advance(0);
+  room.source().onended();
+  await room.advance(0);
+  assert.equal(result, false);
+});
+test('M2 missing prompt leaves listening credit off in the game', async () => {
+  const room = listeningRoom('missing');
+  room.enter();
+  await room.advance(0);
+  assert.equal(room.heard(), false);
+});
+
+test('M3 interrupt a stalled decode without completing the old task', async () => {
+  const room = listeningRoom('decode');
+  const calls = [];
+  room.voice.say([1], false, value => calls.push(value));
+  await room.advance(0);
+  room.voice.stop(false);
+  room.audio.bank._decodeFile = () => ({});
+  room.voice.say([1], false, value => calls.push(value));
+  await room.advance(0);
+  room.source().onended();
+  await room.advance(6100);
+  assert.deepEqual(calls, [true]);
 });
