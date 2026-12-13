@@ -70,6 +70,21 @@ html, body {
   flex-wrap: wrap;
 }
 
+/* Keep both slow-frame choices together as one wrapping header item. */
+#view-offer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--wood-dark);
+  border: 1px solid var(--gold);
+}
+#view-offer .btn { min-height: 44px; padding: 4px 9px; }
+@media (max-width: 640px) {
+  #view-offer { order: 3; margin-inline: auto; }
+}
+
 .brand-group {
   display: flex;
   align-items: center;
@@ -2164,4 +2179,48 @@ body:has(#little-sprouts) > .app-shell { display: none; }
   .trade-modal-card { overflow-y: auto; }
   .trade-grid { flex: none; }
   .trade-list { max-height: none; }
+}
+
+
+/* On short landscape screens keep the choices ahead of the preview and instructions. */
+@media (640px < width <= 960px) and (height <= 520px) {
+  #start-modal .modal-card {
+    display: flex;
+    flex-direction: column;
+    padding: 10px 14px;
+  }
+  #start-modal .modal-card > * { flex: none; }
+  #start-modal h1 { font-size: 1.25rem; }
+  #start-modal .modal-lead { order: 1; }
+  #start-modal .start-picker-layout { grid-template-columns: 1fr; }
+  #start-modal .char-spotlight { order: 1; }
+  #start-modal .char-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #start-modal .char-option { padding: 4px; }
+  #start-modal .char-option img { width: 40px; height: 40px; margin: 0; }
+  #start-modal .char-option .tag { display: none; }
+  #start-modal .setup-bar {
+    order: 2;
+    bottom: -10px;
+    padding: 6px 0;
+    gap: 4px;
+    justify-content: center;
+  }
+  #start-modal .setup-controls {
+    display: grid;
+    width: 100%;
+    grid-template-columns: 2fr 3fr 1.5fr;
+    align-items: start;
+  }
+  #start-modal .setup-controls label { min-width: 0; }
+  #start-modal select { display: block; width: 100%; }
+  #start-modal .start-actions { justify-content: center; }
+  #start-modal #btn-sprouts { min-height: 44px; font-size: .86rem; }
+}
+
+@media (max-width: 960px) and (max-height: 520px) {
+  /* The phone stage already drops its seasonal filter, so fixed uses the viewport. */
+  .dice-overlay { position: fixed; z-index: 30; }
+  .dice-tray { width: min(360px, 90%); padding: 8px 12px; }
+  .dice-arena { height: 144px; transform: scale(.78); }
+  .dice-banner-label, .dice-verdict { font-size: .82rem; margin: 0; }
 }
