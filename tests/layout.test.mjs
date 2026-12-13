@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
 
 // Every rule as { media, selector, body }, with media '' at the top level. One level of @media nesting, as styles.css uses.
 function rules(text) {
@@ -23,7 +23,7 @@ function rules(text) {
       i = j;
     }
   };
-  walk(text, '');
+  walk(text.replace(/\/\*[\s\S]*?\*\//g, ''), '');
   return out;
 }
 const all = rules(css);
@@ -64,4 +64,33 @@ test('phone Settings collapses controls and saplings stack in equal columns', ()
   assert.ok(phone('#btn-settings[aria-expanded="false"] + .topbar-controls', /display:\s*none/));
   assert.ok(phone('.nursery-group', /grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/));
   assert.ok(phone('.sapling-card', /flex-direction:\s*column/));
+});
+
+const sprouts = rules(readFileSync(new URL('../little-sprouts.css', import.meta.url), 'utf8'));
+
+test('O01 seven controls fit in two rows at 360px with 88px tap targets', () => {
+  const tray = sprouts.find(r => r.selector.includes('.sprout-dock:has(.sprout-fruit)'));
+  const dock = sprouts.find(r => r.selector === '.sprout-dock');
+  const buttons = sprouts.find(r => r.selector === '.sprout-dock button');
+  const width = Number(buttons.body.match(/width:\s*(\d+)px/)[1]);
+  const gap = Number((tray ?? dock).body.match(/gap:\s*(\d+)px/)[1]);
+  assert.ok(width >= 88);
+  assert.ok(4 * width + 3 * gap <= 360, `four buttons need ${4 * width + 3 * gap}px`);
+});
+
+test('O02 short landscape picker puts Early Bird in the first row', () => {
+  assert.ok(where('#start-modal .char-grid', /grid-template-columns:\s*repeat\(3,/).length, 'need three farmer columns');
+});
+
+test('O05 short screens anchor the roll to the viewport', () => {
+  assert.ok(where('.dice-overlay', /position:\s*fixed/).length, 'missing fixed roll panel');
+});
+
+test('O08 parent settings scroll independently of the footer', () => {
+  assert.ok(sprouts.some(r => r.selector === '.sprout-settings' && /overflow-y:\s*auto/.test(r.body)),
+    'missing settings scroller');
+});
+
+test('N3 slow-frame choices share a banner in the header flow', () => {
+  assert.ok(where('#view-offer', /display:\s*flex/).length, 'missing view banner');
 });

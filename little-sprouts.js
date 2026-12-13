@@ -441,7 +441,8 @@ export function meadow(stage, host) {
   function show(next) {
     if (next.open && !state?.open) {
       x = .5;
-      y = .74;
+      // Keep the farmer between the two plots, above the wrapped fruit tray.
+      y = .60;
     }
     state = next;
     layer.replaceChildren();
@@ -607,7 +608,10 @@ function loadSettings() {
 
 function parentCorner(root, state, settings, setQuiet, resume, exit) {
   const card = element('dialog', 'sprout-parent');
-  card.append(element('h2', '', 'Parent corner'));
+  const content = element('div', 'sprout-settings');
+  const footer = element('footer', 'sprout-parent-actions');
+  card.append(content, footer);
+  content.append(element('h2', '', 'Parent corner'));
   function choices(title, key, options, labels) {
     const group = element('fieldset', '');
     group.append(element('legend', '', title));
@@ -622,16 +626,16 @@ function parentCorner(root, state, settings, setQuiet, resume, exit) {
       group.append(b);
       return b;
     });
-    card.append(group);
+    content.append(group);
   }
   choices('Quiet mode', 'quiet', [true, false], ['Speech only', 'Music & speech']);
   choices('Wait time', 'wait', [5, 8, 'manual'], ['Five seconds', 'Eight seconds', 'Manual']);
   choices('Focus', 'focus', focuses, focuses);
-  card.append(element('h3', '', 'This play session'));
-  card.append(element('p', '', 'Baskets · ' + counts[state.baskets] + '   •   Listened first on ' +
+  content.append(element('h3', '', 'This play session'));
+  content.append(element('p', '', 'Baskets · ' + counts[state.baskets] + '   •   Listened first on ' +
     counts[state.listened] + ' of ' + counts[state.turns] + ' turns'));
-  card.append(element('p', '', 'Listened first counts turns when your child heard the whole first prompt before making the first move, without a hint or replay first.'));
-  card.append(button('Back to play', 'Back to play', () => card.close()),
+  content.append(element('p', '', 'Listened first counts turns when your child heard the whole first prompt before making the first move, without a hint or replay first.'));
+  footer.append(button('Back to play', 'Back to play', () => card.close()),
     button('Start screen', 'Start screen', () => card.close('exit')));
   card.onclose = () => {
     card.remove();

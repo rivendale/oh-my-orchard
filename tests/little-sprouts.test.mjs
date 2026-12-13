@@ -478,11 +478,11 @@ test('M1 restore speech on entry, parent choice and strategy mute on exit', asyn
   assert.equal(room.audio.muted, false);
   root.children[2].onkeydown({ key: 'Enter', preventDefault() {} });
   await room.advance(1500);
-  const parent = root.children.at(-1);
+  const parent = descendants(root.children.at(-1));
   room.audio.muted = true;
-  parent.children[1].children[1].onclick();
+  parent.find(n => n.textContent === 'Speech only').onclick();
   assert.equal(room.audio.muted, false);
-  parent.children.at(-1).onclick();
+  parent.find(n => n.textContent === 'Start screen').onclick();
   assert.equal(room.audio.muted, true);
 });
 

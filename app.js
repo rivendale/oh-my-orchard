@@ -1971,10 +1971,10 @@ function wireEvents() {
     $('btn-cam3d').classList.toggle('hidden', !enabled);
   }
   function chooseView(enabled) {
+    $('view-offer').classList.add('hidden');
     if (!diorama.ready) return;
     audio.playClick();
     setView(enabled);
-    $('view-offer').classList.add('hidden');
     diorama.onSlowFrames = undefined;
     try { localStorage.setItem(viewKey, enabled ? '3d' : 'light'); } catch { /* session only */ }
   }
