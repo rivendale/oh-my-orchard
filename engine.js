@@ -343,10 +343,11 @@ export function getOrchardSummary(player, state = null, resolvingEvent = null) {
   for (const g of player.groves) {
     if (Object.hasOwn(counts, g.fruitId)) counts[g.fruitId] += 1;
   }
+  const exposure = resolvingEvent && state ? getEventExposure(state, player, resolvingEvent) : null;
   const rows = FRUITS.map((f) => {
     const count = counts[f.id];
     const unitYield = effectiveYieldForFruit(player, f.id);
-    const isThreatened = Boolean(resolvingEvent && resolvingEvent.kind === 'disaster' && resolvingEvent.fruit === f.id && count > 0);
+    const isThreatened = exposure?.fruitId === f.id && exposure.exposedCount > 0;
     return {
       fruitId: f.id,
       num: f.num,
@@ -360,7 +361,6 @@ export function getOrchardSummary(player, state = null, resolvingEvent = null) {
     };
   });
   const harvest = calcHarvestIncome(player);
-  const exposure = resolvingEvent && state ? getEventExposure(state, player, resolvingEvent) : null;
   return {
     totalGroves: player.groves.length,
     ordinaryIncome: harvest.ordinaryOrchard,

@@ -918,11 +918,21 @@ export class Orchard3DDiorama {
     const point = new THREE.Vector3();
     this.scene.add(group);
     this.setEnabled(true);
+    const season = this.seasonId;
+    this.setSeason('spring');
+    const visibility = new Map();
+    const hideStrategy = () => {
+      for (const object of [this.plotsGroup, this.structsGroup, this.activeCharMesh, this.farmerContact]) {
+        if (!object) continue;
+        if (!visibility.has(object)) visibility.set(object, object.visible);
+        object.visible = false;
+      }
+    };
+    hideStrategy();
     this.setCameraPreset('meadow');
     this.resize();
     this.updateSprouts = t => {
-      this.plotsGroup.visible = this.structsGroup.visible = false;
-      if (this.activeCharMesh) this.activeCharMesh.visible = false;
+      hideStrategy();
       update(t);
     };
     return {
@@ -938,8 +948,8 @@ export class Orchard3DDiorama {
       close: () => {
         this.updateSprouts = null;
         this.scene.remove(group);
-        this.plotsGroup.visible = this.structsGroup.visible = true;
-        if (this.activeCharMesh) this.activeCharMesh.visible = true;
+        for (const [object, visible] of visibility) object.visible = visible;
+        this.setSeason(season);
         this.setCameraPreset(cameraPreset);
         this.setEnabled(enabled);
         this.resize();
@@ -956,7 +966,7 @@ export class Orchard3DDiorama {
     this.plotEntries.delete(slot);
   }
 
-  async syncState({ charId, groves, structures, endless, threatenedFruit, expanded, lastPlantedId }) {
+  async syncState({ charId, groves, structures, endless, threatenedIds, expanded, lastPlantedId }) {
     if (!this.ready) return;
     const seq = ++this.syncSeq;
     this.expanded = Boolean(expanded);
@@ -1036,7 +1046,7 @@ export class Orchard3DDiorama {
         this.plotEntries.set(slot, entry);
       }
       entry.group.position.set(pos.x, 0, pos.z);
-      entry.hazardRing.visible = Boolean(threatenedFruit && g.fruitId === threatenedFruit);
+      entry.hazardRing.visible = Boolean(threatenedIds?.has(g.id));
     }
 
     // 4. Sync built Orchard Structures along the scenic right meadow edge

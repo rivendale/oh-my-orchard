@@ -62,7 +62,7 @@ test('planting feedback uses recurring Press yield and shortens reduced motion',
 });
 
 test('boom badge uses actual payout and celebrates only a positive bonus', () => {
-  for (const [id, amount, text] of [['sunny', 0, 'DOUBLE HARVEST'], ['sunny', 2, 'DOUBLE HARVEST'],
+  for (const [id, amount, text] of [['sunny', 0, 'SUNNY DAY'], ['sunny', 2, 'DOUBLE HARVEST'],
     ['riches', 4, '+$4 WINDFALL'], ['riches', 10, '+$10 WINDFALL']]) {
     const result = { eventDelta: id === 'sunny' ? 0 : amount, receipt: { sunnyBonus: id === 'sunny' ? amount : 0 } };
     assert.deepEqual(card.eventBadge({ kind: 'boom', id }, result), { tone: 'boom', text, celebrate: amount > 0 });

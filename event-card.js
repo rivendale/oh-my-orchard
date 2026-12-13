@@ -31,7 +31,7 @@ export function shortReceipt(r) {
 export function eventBadge(event, result) {
   if (event.kind === 'boom') {
     const bonus = result.eventDelta + result.receipt.sunnyBonus;
-    const text = event.id === 'sunny' ? 'DOUBLE HARVEST' : `+$${bonus} WINDFALL`;
+    const text = event.id === 'sunny' ? (bonus ? 'DOUBLE HARVEST' : 'SUNNY DAY') : `+$${bonus} WINDFALL`;
     return { tone: 'boom', text, celebrate: bonus > 0 };
   }
   const tone = eventVerdict(result);
