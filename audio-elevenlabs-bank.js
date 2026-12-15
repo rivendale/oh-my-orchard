@@ -51,7 +51,7 @@ export class ElevenLabsAudioBank {
     // Spoken chatter (rc15): one farmer line at a time, never over a reaction, and not every few seconds.
     this.chatterNextAt = 0;        // audio-clock time before which no chatter may start
     this.chatterCooldownSec = 12;
-    this.chatterDecoding = false;
+    this.chatterDecoding = 0;      // the token of the request that is decoding, 0 when none is
     this.chatterMaxWaitSec = 5;
     this.voiceBusyUntil = 0;
     this.chatterSrc = null;
@@ -144,9 +144,12 @@ export class ElevenLabsAudioBank {
   }
 
   /** Drops chatter that is decoding, scheduled or speaking: a reaction, a pick line or a new game takes over.
-   *  The 12 seconds keep running, so a restart never puts two lines close together. */
+   *  After a line that was heard the 12 seconds keep running, so a restart never puts two lines close together.
+   *  A line dropped before anyone heard it gives its 12 seconds back. */
   stopChatter() {
     this.chatterToken = (this.chatterToken || 0) + 1;
+    this.chatterDecoding = 0;   // a stalled fetch must not keep the room silent
+    if (this.chatterSrc && this.ctx && this.ctx.currentTime < this.chatterStartAt) this.chatterNextAt = this.chatterPrevNextAt;
     try { this.chatterSrc?.stop(); } catch { /* already ended */ }
     this.chatterSrc = null;
   }
@@ -159,9 +162,10 @@ export class ElevenLabsAudioBank {
     if (this.ctx.state && this.ctx.state !== 'running') return false;
     if (this.chatterDecoding || this.ctx.currentTime < this.chatterNextAt) return false;
     const token = this.chatterToken = (this.chatterToken || 0) + 1;
-    this.chatterDecoding = true;
+    this.chatterDecoding = token;
     let buf;
-    try { buf = await this._decodeFile(file); } finally { this.chatterDecoding = false; }
+    // Only this request releases its own guard: an older decode settling late leaves a newer one's alone.
+    try { buf = await this._decodeFile(file); } finally { if (this.chatterDecoding === token) this.chatterDecoding = 0; }
     if (!buf || token !== this.chatterToken) return false;
     if (this.ctx.state && this.ctx.state !== 'running') return false;
     const now = this.ctx.currentTime;
@@ -179,6 +183,9 @@ export class ElevenLabsAudioBank {
     src.start(at);
     this.chatterSrc = src;
     this.chatterStartsInSec = at - now;
+    this.chatterDurationSec = buf.duration || 0;
+    this.chatterStartAt = at;
+    this.chatterPrevNextAt = this.chatterNextAt;
     this.chatterNextAt = at + this.chatterCooldownSec;
     return true;
   }

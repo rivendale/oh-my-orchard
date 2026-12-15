@@ -479,6 +479,21 @@ test('Valley Chatter speaks a farmer\'s own line, never the player\'s and never 
   assert.deepEqual([...spoken], ['wise-owl-greet']);
 });
 
+test('a line built from live game state is text only, and looking up a clip draws no random number (#48)', () => {
+  const { spoken, postChatMessage } = setup();
+  const pitch = "I'm chasing Apple groves over here — ping the Trade Stall anytime! 🤝";
+  const random = Math.random;
+  let draws = 0;
+  Math.random = () => { draws += 1; return random(); };
+  try {
+    postChatMessage({ charId: 'trader-fox', name: 'Fox', text: pitch, toast: false });
+    assert.equal(chatterCue('trader-fox', pitch), null);
+    assert.equal(chatterCue('wise-owl', 'Hoo-hoo, welcome to another fine round in the valley! 🦉🌿'), 'wise-owl-greet');
+  } finally { Math.random = random; }
+  assert.deepEqual([...spoken], []);
+  assert.equal(draws, 0);
+});
+
 test('round one shows one objective and a warning before focusing the risky card', () => {
   const { $, state, renderActionDock } = setup();
   state.eventDeck = [engine.EVENT_TEMPLATES.find(e => e.id === 'frost')];

@@ -120,10 +120,76 @@ test('stopChatter drops a clip that is still decoding and stops one that is sche
   assert.equal(await pending, false);
   assert.equal(started.length, 0);
   bank._decodeFile = async file => ({ file, duration: 3 });
-  bank.chatterNextAt = 0;
   assert.equal(await bank.playChatter('wise-owl-greet'), true);
   bank.stopChatter();
   assert.equal(started[0].src.stopped, true);
+});
+
+test('a canceled decode that never settles does not keep later chatter silent (#48)', async () => {
+  const { bank, started } = room();
+  bank._decodeFile = () => new Promise(() => {});   // a stalled fetch
+  bank.playChatter('wise-owl-greet');
+  bank.stopChatter();
+  bank._decodeFile = async file => ({ file, duration: 3 });
+  assert.equal(await bank.playChatter('banker-cat-idle'), true);
+  assert.deepEqual(started.map(s => s.file), ['chatter/banker-cat-idle.ogg']);
+});
+
+test('an old decode settling late does not release a newer request\'s guard (#48)', async () => {
+  const { bank, started } = room();
+  const finish = [];
+  bank._decodeFile = file => new Promise(r => { finish.push(() => r({ file, duration: 3 })); });
+  const first = bank.playChatter('wise-owl-greet');
+  bank.stopChatter();
+  const second = bank.playChatter('banker-cat-idle');
+  finish[0]();
+  assert.equal(await first, false);
+  assert.equal(await bank.playChatter('wise-owl-greet'), false, 'the second request is still decoding');
+  finish[1]();
+  assert.equal(await second, true);
+  assert.deepEqual(started.map(s => s.file), ['chatter/banker-cat-idle.ogg']);
+});
+
+test('a line canceled before it starts speaking does not use up the 12 seconds (#48)', async () => {
+  const { bank, ctx, started } = room();
+  bank.voiceBags.set('r', { next: () => ({ file: 'r', duration: 4 }) });
+  bank.playVoice('r', { force: true });
+  assert.equal(await bank.playChatter('wise-owl-greet'), true);   // scheduled for 104.25
+  ctx.currentTime = 102;
+  bank.stopChatter();                                             // nobody heard it
+  ctx.currentTime = 104.5;
+  assert.equal(await bank.playChatter('banker-cat-idle'), true);
+  assert.equal(started.filter(s => s.file.startsWith('chatter/')).length, 2);
+});
+
+test('a line cut off after it started speaking still holds the next one back (#48)', async () => {
+  const { bank, ctx } = room();
+  assert.equal(await bank.playChatter('wise-owl-greet'), true);   // starts at 100
+  ctx.currentTime = 101;
+  bank.stopChatter();
+  ctx.currentTime = 105;
+  assert.equal(await bank.playChatter('banker-cat-idle'), false);
+});
+
+test('the music stays ducked for as long as the line runs (#48)', async () => {
+  const audio = new OrchardAudio();
+  const ducks = [];
+  audio.unlock = () => {};
+  audio.duckAmbience = (level, sec) => ducks.push(sec);
+  audio.bank = { chatterSrc: {}, chatterDurationSec: 4.2, playChatter: async () => true };
+  assert.equal(await audio.playChatter('wise-owl-greet'), true);
+  assert.equal(ducks.length, 1);
+  assert.ok(ducks[0] >= 4.2, `ducked for ${ducks[0]} s under a 4.2 s line`);
+  audio.bank = { chatterSrc: {}, chatterDurationSec: 1.5, playChatter: async () => true };
+  await audio.playChatter('wise-owl-greet');
+  assert.ok(ducks[1] < 3.2, `a 1.5 s line ducked for ${ducks[1]} s`);
+});
+
+test('the bank reports how long the line it just scheduled runs (#48)', async () => {
+  const { bank } = room();
+  bank._decodeFile = async file => ({ file, duration: 4.2 });
+  await bank.playChatter('wise-owl-greet');
+  assert.equal(bank.chatterDurationSec, 4.2);
 });
 
 test('an unknown cue, a missing manifest section and a failed decode all stay silent', async () => {

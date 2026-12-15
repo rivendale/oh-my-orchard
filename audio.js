@@ -497,7 +497,9 @@ export class OrchardAudio {
     if (!played) return false;
     // Duck the music when the line speaks, which may be a few seconds on if a reaction is talking.
     const src = bank.chatterSrc;
-    const duck = () => { if (!this.muted && bank.chatterSrc === src) this.duckAmbience(0.32, 3.2); };
+    // Duck for the line's own length (they run 1.5 to 4.2 s); 3.2 s when the bank does not say.
+    const duckSec = bank.chatterDurationSec > 0 ? bank.chatterDurationSec + 0.3 : 3.2;
+    const duck = () => { if (!this.muted && bank.chatterSrc === src) this.duckAmbience(0.32, duckSec); };
     const delayMs = (bank.chatterStartsInSec || 0) * 1000;
     if (delayMs > 50) setTimeout(duck, delayMs); else duck();
     return true;
