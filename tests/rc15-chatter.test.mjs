@@ -195,3 +195,15 @@ test('a line posted while the sound bank is still loading is spoken once it is r
   audio.bankReady = Promise.reject(new Error('offline'));
   assert.equal(await audio.playChatter('wise-owl-greet'), true);   // a failed load must not throw
 });
+
+test('the Little Sprouts goose is a painted picture like the scarecrow, not a flat line icon', () => {
+  const png = readFileSync(new URL('assets/structures/goose.png', root));
+  assert.equal(png.readUInt32BE(16), 256);
+  assert.equal(png.readUInt32BE(20), 256);
+  assert.equal(png[25], 6, 'needs an alpha channel');
+  const src = readFileSync(new URL('little-sprouts.js', root), 'utf8');
+  const body = src.slice(src.indexOf('function picture('), src.indexOf('// Each new action cancels'));
+  assert.match(body, /painted\.includes\(id\)/);
+  assert.match(src, /const painted = \['scarecrow', 'goose'\];/);
+  assert.doesNotMatch(src, /\n  goose: \[/, 'the old line drawing is deleted');
+});

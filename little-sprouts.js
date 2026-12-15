@@ -220,11 +220,6 @@ const art = {
     ['#ecfaff', 'M23 65C1 65 1 33 23 33C31 6 68 9 72 34C101 29 103 65 78 65Z'],
     ['#70cfea', 'M30 72Q15 91 30 91Q45 91 30 72ZM66 72Q51 91 66 91Q81 91 66 72Z'],
   ],
-  goose: [
-    ['#fffcef', 'M9 52Q18 60 45 51Q55 50 54 32C52 6 87 7 84 32Q70 34 71 55C72 88 21 91 9 52Z'],
-    ['#ffc150', 'M81 26L96 34L81 36ZM41 79V89H50M55 78V88H64'],
-    ['none', 'M72 25v1M27 61Q43 74 54 59'],
-  ],
   butterfly: [
     ['#ffbd61', 'M50 51C7 -17 -10 58 26 56C-4 85 41 98 50 60C59 98 104 85 74 56C110 58 93 -17 50 51Z'],
     ['none','M50 66V40L39 27M50 40L61 27'],
@@ -255,12 +250,15 @@ function button(label, text, click) {
   return b;
 }
 
+// Painted pictures kept with the structures, in the same storybook style as the farmers.
+const painted = ['scarecrow', 'goose'];
+
 function picture(id, tree = false) {
-  if (friends.includes(id) || tree || id === 'scarecrow') {
+  if (friends.includes(id) || tree || painted.includes(id)) {
     const img = element('img', '');
     img.alt = '';
     img.draggable = false;
-    const folder = tree ? 'trees' : id === 'scarecrow' ? 'structures' : 'characters';
+    const folder = tree ? 'trees' : painted.includes(id) ? 'structures' : 'characters';
     img.src = './assets/' + folder + '/' + id + '.png';
     return img;
   }

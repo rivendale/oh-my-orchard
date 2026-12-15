@@ -149,7 +149,7 @@
 @keyframes soft-pat { 50% { scale: .88; } }
 .sprout-patch svg { position: relative; width: 52px; }
 .sprout-butterfly svg { width: 50px; animation: sprout-drift 3s ease-in-out infinite alternate; }
-.sprout-sky svg { animation: sprout-drift 2s ease-in-out infinite alternate; }
+.sprout-sky svg, .sprout-sky img { animation: sprout-drift 2s ease-in-out infinite alternate; }
 .sprout-field .sprout-pick svg { width: 68px; filter: drop-shadow(0 0 5px #fff9be); }
 .sprouts .hint { box-shadow: 0 0 0 5px #ffca42, 0 0 26px 10px #fff0a3; }
 .sprout-flight, .sprout-spark {
