@@ -104,6 +104,24 @@
     "ui-wood-tap": [
       "sfx/ui-wood-tap-1.ogg",
       "sfx/ui-wood-tap-2.ogg"
+    ],
+    "win-fanfare": [
+      "sfx/win-fanfare-2.ogg"
+    ],
+    "ui-pop": [
+      "sfx/ui-pop-2.ogg"
+    ],
+    "insurance-shield": [
+      "sfx/insurance-shield-2.ogg"
+    ],
+    "dice-safe": [
+      "sfx/dice-safe-2.ogg"
+    ],
+    "dice-hit": [
+      "sfx/dice-hit-2.ogg"
+    ],
+    "dice-insured": [
+      "sfx/dice-insured-2.ogg"
     ]
   },
   "music": {

@@ -494,6 +494,7 @@ export class OrchardAudio {
 
   playPop() {
     this.unlock();
+    if (this.bank?.playSfx('ui-pop', { gain: 0.8 })) return;
     this._tone(420, 0.07, { type: 'sine', gain: 0.13, slideTo: 720, attack: 0.005 });
     this._tone(740, 0.06, { type: 'triangle', gain: 0.08, delay: 0.045, slideTo: 880, attack: 0.004 });
   }
@@ -510,6 +511,7 @@ export class OrchardAudio {
 
   playShield() {
     this.unlock();
+    if (this.bank?.playSfx('insurance-shield', { gain: 0.9 })) return;
     this._noise(0.28, { kind: 'white', filterType: 'bandpass', freq: 2400, freqEnd: 4600, q: 2.2, gain: 0.09 });
     this._tone(392.0, 0.35, { type: 'triangle', gain: 0.16 });
     this._tone(587.33, 0.4, { type: 'sine', gain: 0.15, delay: 0.08 });
@@ -567,6 +569,8 @@ export class OrchardAudio {
       this.playCoins();
       return;
     }
+    const cue = isHit ? (isInsured ? 'dice-insured' : 'dice-hit') : 'dice-safe';
+    if (this.bank?.playSfx(cue, { gain: 0.9, pitchJitter: 0.01 })) return;
     if (isHit && isInsured) {
       this._tone(587.33, 0.22, { type: 'triangle', gain: 0.18 });
       this._tone(880, 0.25, { type: 'sine', gain: 0.16, delay: 0.08 });
@@ -669,6 +673,7 @@ export class OrchardAudio {
   playWin() {
     this.unlock();
     this.duckAmbience(0.25, 2.2);
+    if (this.bank?.playSfx('win-fanfare', { gain: 0.92, pitchJitter: 0 })) return;
     const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
     notes.forEach((n, idx) => {
       this._tone(n, 0.45, { type: 'triangle', gain: 0.16, delay: idx * 0.095 });
