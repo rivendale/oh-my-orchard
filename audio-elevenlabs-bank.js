@@ -49,8 +49,9 @@ export class ElevenLabsAudioBank {
     this.lastVoiceAt = 0;
     this.voiceCooldownMs = 14_000;
     // Spoken chatter (rc15): one farmer line at a time, never over a reaction, and not every few seconds.
-    this.lastChatterAt = 0;
-    this.chatterCooldownMs = 12_000;
+    this.chatterNextAt = 0;        // audio-clock time before which no chatter may start
+    this.chatterCooldownSec = 12;
+    this.chatterDecoding = false;
     this.chatterMaxWaitSec = 5;
     this.voiceBusyUntil = 0;
     this.chatterSrc = null;
@@ -142,26 +143,31 @@ export class ElevenLabsAudioBank {
     return true;
   }
 
-  /** Drops chatter that is decoding, scheduled or speaking: a reaction, a pick line or a new game takes over. */
-  stopChatter() {
+  /** Drops chatter that is decoding, scheduled or speaking: a reaction, a pick line or a new game takes over.
+   *  A new game also clears the 12 seconds (clearWindow), so its greeting can speak. */
+  stopChatter(clearWindow = false) {
     this.chatterToken = (this.chatterToken || 0) + 1;
     try { this.chatterSrc?.stop(); } catch { /* already ended */ }
     this.chatterSrc = null;
+    if (clearWindow) this.chatterNextAt = 0;
   }
 
-  /** Plays one recorded chatter line (manifest.chatter). Clips decode on first use: 72 of them are not preloaded. */
+  /** Plays one recorded chatter line (manifest.chatter). Clips decode on first use: 72 of them are not preloaded.
+   *  Every time here is audio-clock time, the clock the clips play on, so a hidden tab cannot bunch two lines up. */
   async playChatter(cueId, { gain = 0.9 } = {}) {
     const file = this.manifest?.chatter && Object.hasOwn(this.manifest.chatter, cueId) ? this.manifest.chatter[cueId] : null;
     if (!file || !this.ctx || !this.voiceBus) return false;
-    // A hidden tab suspends the audio clock while wall time runs on: schedule nothing against a stopped clock.
     if (this.ctx.state && this.ctx.state !== 'running') return false;
-    const nowMs = Date.now();
-    if (nowMs - this.lastChatterAt < this.chatterCooldownMs) return false;
-    this.lastChatterAt = nowMs;
+    if (this.chatterDecoding || this.ctx.currentTime < this.chatterNextAt) return false;
     const token = this.chatterToken = (this.chatterToken || 0) + 1;
-    const buf = await this._decodeFile(file);
+    this.chatterDecoding = true;
+    let buf;
+    try { buf = await this._decodeFile(file); } finally { this.chatterDecoding = false; }
     if (!buf || token !== this.chatterToken) return false;
-    const wait = Math.max(0, this.voiceBusyUntil - this.ctx.currentTime);
+    if (this.ctx.state && this.ctx.state !== 'running') return false;
+    const now = this.ctx.currentTime;
+    if (now < this.chatterNextAt) return false;
+    const wait = Math.max(0, this.voiceBusyUntil - now);
     if (wait > this.chatterMaxWaitSec) return false;
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
@@ -169,13 +175,12 @@ export class ElevenLabsAudioBank {
     g.gain.value = gain;
     src.connect(g);
     g.connect(this.voiceBus);
-    const at = this.ctx.currentTime + wait + (wait ? 0.25 : 0);
+    const at = now + wait + (wait ? 0.25 : 0);
     try { this.chatterSrc?.stop(); } catch { /* already ended */ }   // never two chatter clips at once
     src.start(at);
     this.chatterSrc = src;
-    this.chatterStartsInSec = at - this.ctx.currentTime;
-    // The 12 seconds run from when the line starts speaking.
-    this.lastChatterAt = Date.now() + this.chatterStartsInSec * 1000;
+    this.chatterStartsInSec = at - now;
+    this.chatterNextAt = at + this.chatterCooldownSec;
     return true;
   }
 

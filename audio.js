@@ -506,7 +506,7 @@ export class OrchardAudio {
   /** A new game or a mode switch: nothing queued from the old one may speak. */
   stopChatter() {
     this.chatterEpoch = (this.chatterEpoch || 0) + 1;
-    this.bank?.stopChatter?.();
+    this.bank?.stopChatter?.(true);
   }
 
   playReaction(charId, verdict) {
