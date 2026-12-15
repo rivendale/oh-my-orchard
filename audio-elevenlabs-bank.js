@@ -144,12 +144,11 @@ export class ElevenLabsAudioBank {
   }
 
   /** Drops chatter that is decoding, scheduled or speaking: a reaction, a pick line or a new game takes over.
-   *  A new game also clears the 12 seconds (clearWindow), so its greeting can speak. */
-  stopChatter(clearWindow = false) {
+   *  The 12 seconds keep running, so a restart never puts two lines close together. */
+  stopChatter() {
     this.chatterToken = (this.chatterToken || 0) + 1;
     try { this.chatterSrc?.stop(); } catch { /* already ended */ }
     this.chatterSrc = null;
-    if (clearWindow) this.chatterNextAt = 0;
   }
 
   /** Plays one recorded chatter line (manifest.chatter). Clips decode on first use: 72 of them are not preloaded.

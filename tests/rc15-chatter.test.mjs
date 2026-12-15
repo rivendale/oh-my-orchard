@@ -226,7 +226,6 @@ test('the Little Sprouts goose is a painted picture like the scarecrow, not a fl
   assert.equal(png[25], 6, 'needs an alpha channel');
   const src = readFileSync(new URL('little-sprouts.js', root), 'utf8');
   const body = src.slice(src.indexOf('function picture('), src.indexOf('// Each new action cancels'));
-  assert.match(body, /painted\.includes\(id\)/);
   assert.match(src, /const painted = \['scarecrow', 'goose'\];/);
   assert.doesNotMatch(src, /\n  goose: \[/, 'the old line drawing is deleted');
 });
@@ -243,29 +242,26 @@ test('wall time passing while the audio clock stands still never allows a second
   assert.equal(started.length, 1);
 });
 
-test('a new game clears the 12 seconds so its greeting can speak; a reaction cutting in does not', async () => {
-  const { bank, started } = room();
-  bank.voiceBags.set('r', { next: () => ({ file: 'r', duration: 0 }) });
+test('a new game stops chatter but the 12 seconds keep running', async () => {
+  const { bank, ctx, started } = room();
   assert.equal(await bank.playChatter('wise-owl-greet'), true);
-  bank.playVoice('r', { force: true });
+  bank.stopChatter();
+  assert.equal(started[0].src.stopped, true);
+  ctx.currentTime = 104.5;
   assert.equal(await bank.playChatter('banker-cat-idle'), false);
-  bank.stopChatter(true);
+  ctx.currentTime = 112.1;
   assert.equal(await bank.playChatter('banker-cat-idle'), true);
-  const audio = new OrchardAudio();
-  const args = [];
-  audio.bank = { stopChatter: (...a) => args.push(a) };
-  audio.stopChatter();
-  assert.deepEqual(args, [[true]]);
 });
 
-test('the goose picture resolves to the file that exists', () => {
+test('the goose picture resolves to the file that exists, through the function the page uses', async () => {
+  const { pictureSrc } = await import('../little-sprouts.js');
+  assert.equal(pictureSrc('goose'), './assets/structures/goose.png');
+  assert.equal(pictureSrc('scarecrow'), './assets/structures/scarecrow.png');
+  assert.equal(pictureSrc('wise-owl'), './assets/characters/wise-owl.png');
+  assert.equal(pictureSrc('apple', true), './assets/trees/apple.png');
+  assert.equal(pictureSrc('cloud'), null);
+  assert.ok(existsSync(new URL('assets/structures/goose.png', root)));
   const src = readFileSync(new URL('little-sprouts.js', root), 'utf8');
   const body = src.slice(src.indexOf('function picture('), src.indexOf('// Each new action cancels'));
-  const folderLine = body.match(/const folder = (.+);/)[1];
-  const srcLine = body.match(/img\.src = (.+);/)[1];
-  const resolve = new Function('tree', 'id', 'painted', `const folder = ${folderLine}; return ${srcLine};`);
-  assert.equal(resolve(false, 'goose', ['scarecrow', 'goose']), './assets/structures/goose.png');
-  assert.equal(resolve(false, 'scarecrow', ['scarecrow', 'goose']), './assets/structures/scarecrow.png');
-  assert.equal(resolve(false, 'wise-owl', ['scarecrow', 'goose']), './assets/characters/wise-owl.png');
-  assert.ok(existsSync(new URL('assets/structures/goose.png', root)));
+  assert.match(body, /const file = pictureSrc\(id, tree\);\s*if \(file\) \{[^}]*img\.src = file;/);
 });

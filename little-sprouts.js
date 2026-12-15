@@ -253,13 +253,20 @@ function button(label, text, click) {
 // Painted pictures kept with the structures, in the same storybook style as the farmers.
 const painted = ['scarecrow', 'goose'];
 
+/** The picture file for an id, or null when it is drawn inline. */
+export function pictureSrc(id, tree = false) {
+  if (!(friends.includes(id) || tree || painted.includes(id))) return null;
+  const folder = tree ? 'trees' : painted.includes(id) ? 'structures' : 'characters';
+  return './assets/' + folder + '/' + id + '.png';
+}
+
 function picture(id, tree = false) {
-  if (friends.includes(id) || tree || painted.includes(id)) {
+  const file = pictureSrc(id, tree);
+  if (file) {
     const img = element('img', '');
     img.alt = '';
     img.draggable = false;
-    const folder = tree ? 'trees' : painted.includes(id) ? 'structures' : 'characters';
-    img.src = './assets/' + folder + '/' + id + '.png';
+    img.src = file;
     return img;
   }
   if (pictures[id]) return element('span', '', pictures[id]);
