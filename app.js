@@ -618,6 +618,7 @@ function renderCharacterPicker() {
 
 function startSprouts() {
   audio.cancelPendingReaction();
+  audio.stopChatter();
   closeModal('start-modal', { restoreFocus: false });
   openSprouts(diorama, audio, () => openModal('start-modal'));
 }
@@ -625,6 +626,7 @@ function startSprouts() {
 function startNewGame() {
   if ($('sel-mode').value === 'sprouts') return startSprouts();
   audio.cancelPendingReaction();
+  audio.stopChatter();
   clearPendingTimers();
   audio.playPlant();
   const mode = $('sel-mode').value;

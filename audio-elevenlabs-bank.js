@@ -129,8 +129,7 @@ export class ElevenLabsAudioBank {
     if (!buf) return false;
     this.lastVoiceAt = nowMs;
     // A reaction or a farmer's pick line always wins over chatter that is speaking or about to.
-    this.chatterSrc?.stop();
-    this.chatterSrc = null;
+    this.stopChatter();
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
     const g = this.ctx.createGain();
@@ -138,8 +137,16 @@ export class ElevenLabsAudioBank {
     src.connect(g);
     g.connect(this.voiceBus);
     src.start(this.ctx.currentTime);
-    this.voiceBusyUntil = this.ctx.currentTime + (buf.duration || 0);
+    // Voices may overlap each other, so the room is busy until the last one ends.
+    this.voiceBusyUntil = Math.max(this.voiceBusyUntil, this.ctx.currentTime + (buf.duration || 0));
     return true;
+  }
+
+  /** Drops chatter that is decoding, scheduled or speaking: a reaction, a pick line or a new game takes over. */
+  stopChatter() {
+    this.chatterToken = (this.chatterToken || 0) + 1;
+    try { this.chatterSrc?.stop(); } catch { /* already ended */ }
+    this.chatterSrc = null;
   }
 
   /** Plays one recorded chatter line (manifest.chatter). Clips decode on first use: 72 of them are not preloaded. */
@@ -149,8 +156,9 @@ export class ElevenLabsAudioBank {
     const nowMs = Date.now();
     if (nowMs - this.lastChatterAt < this.chatterCooldownMs) return false;
     this.lastChatterAt = nowMs;
+    const token = this.chatterToken = (this.chatterToken || 0) + 1;
     const buf = await this._decodeFile(file);
-    if (!buf || this.lastChatterAt !== nowMs) return false;
+    if (!buf || token !== this.chatterToken) return false;
     const wait = Math.max(0, this.voiceBusyUntil - this.ctx.currentTime);
     if (wait > this.chatterMaxWaitSec) return false;
     const src = this.ctx.createBufferSource();
@@ -162,7 +170,9 @@ export class ElevenLabsAudioBank {
     const at = this.ctx.currentTime + wait + (wait ? 0.25 : 0);
     src.start(at);
     this.chatterSrc = src;
-    this.voiceBusyUntil = at + (buf.duration || 0);
+    this.chatterStartsInSec = at - this.ctx.currentTime;
+    // The 12 seconds run from when the line starts speaking.
+    this.lastChatterAt = Date.now() + this.chatterStartsInSec * 1000;
     return true;
   }
 

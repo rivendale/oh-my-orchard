@@ -55,15 +55,52 @@ function room(chatter = { 'wise-owl-greet': 'chatter/wise-owl-greet.ogg', 'banke
   return { bank, ctx, started };
 }
 
-test('the bank plays a chatter clip, then holds the next one back for the cooldown', async () => {
+test('the bank plays a chatter clip, then holds the next one back for 12 seconds', async () => {
   const { bank, started } = room();
   assert.equal(await bank.playChatter('wise-owl-greet'), true);
   assert.deepEqual(started.map(s => s.file), ['chatter/wise-owl-greet.ogg']);
   assert.equal(await bank.playChatter('banker-cat-idle'), false);
+  bank.lastChatterAt -= 11_900;
+  assert.equal(await bank.playChatter('banker-cat-idle'), false);
   assert.equal(started.length, 1);
-  bank.lastChatterAt -= bank.chatterCooldownMs + 1;
+  bank.lastChatterAt -= 200;
   assert.equal(await bank.playChatter('banker-cat-idle'), true);
   assert.equal(started.length, 2);
+});
+
+test('the 12 seconds count from when a delayed clip starts speaking, not from when it was asked for', async () => {
+  const { bank } = room();
+  bank.voiceBags.set('r', { next: () => ({ file: 'r', duration: 4 }) });
+  bank.playVoice('r', { force: true });
+  const asked = Date.now();
+  assert.equal(await bank.playChatter('wise-owl-greet'), true);
+  assert.ok(bank.lastChatterAt >= asked + 4000, `cooldown starts ${bank.lastChatterAt - asked} ms after the request`);
+});
+
+test('a short pick line after a long one does not let chatter start over the long one', async () => {
+  const { bank, ctx, started } = room();
+  bank.voiceBags.set('long', { next: () => ({ file: 'long', duration: 3.8 }) });
+  bank.voiceBags.set('short', { next: () => ({ file: 'short', duration: 1.5 }) });
+  bank.playVoice('long', { force: true });
+  bank.playVoice('short', { force: true });
+  assert.equal(await bank.playChatter('wise-owl-greet'), true);
+  assert.ok(started.at(-1).at >= ctx.currentTime + 3.8, `chatter at ${started.at(-1).at}`);
+});
+
+test('stopChatter drops a clip that is still decoding and stops one that is scheduled', async () => {
+  const { bank, started } = room();
+  let finish;
+  bank._decodeFile = file => new Promise(r => { finish = () => r({ file, duration: 3 }); });
+  const pending = bank.playChatter('wise-owl-greet');
+  bank.stopChatter();
+  finish();
+  assert.equal(await pending, false);
+  assert.equal(started.length, 0);
+  bank._decodeFile = async file => ({ file, duration: 3 });
+  bank.lastChatterAt = 0;
+  assert.equal(await bank.playChatter('wise-owl-greet'), true);
+  bank.stopChatter();
+  assert.equal(started[0].src.stopped, true);
 });
 
 test('an unknown cue, a missing manifest section and a failed decode all stay silent', async () => {
@@ -110,10 +147,40 @@ test('the audio layer respects mute and ducks the ambience for chatter', async (
   assert.deepEqual(calls, ['wise-owl-greet', 'duck']);
 });
 
-test('Valley Chatter speaks a farmer\'s line and never the player\'s own', () => {
+test('music ducks when a delayed clip starts speaking, not when it was asked for', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const audio = new OrchardAudio();
+  let ducks = 0;
+  audio.unlock = () => {};
+  audio.duckAmbience = () => { ducks += 1; };
+  audio.bank = { chatterStartsInSec: 3, chatterSrc: {}, playChatter: async () => true };
+  assert.equal(await audio.playChatter('wise-owl-greet'), true);
+  assert.equal(ducks, 0);
+  t.mock.timers.tick(3000);
+  assert.equal(ducks, 1);
+});
+
+test('a new game cancels a line that was waiting for the sound bank', async () => {
+  const audio = new OrchardAudio();
+  const calls = [];
+  audio.unlock = () => {};
+  audio.duckAmbience = () => {};
+  audio.bank = { stopChatter: () => calls.push('stop'), playChatter: async cue => { calls.push(cue); return true; } };
+  let ready;
+  audio.bankReady = new Promise(r => { ready = r; });
+  const pending = audio.playChatter('wise-owl-greet');
+  audio.stopChatter();
+  ready();
+  assert.equal(await pending, false);
+  assert.deepEqual(calls, ['stop']);
+});
+
+test('starting a new game or Little Sprouts stops chatter', () => {
   const app = readFileSync(new URL('app.js', root), 'utf8');
-  const body = app.slice(app.indexOf('function postChatMessage('), app.indexOf('function queueBanterLines('));
-  assert.match(body, /if \(!isHuman\) \{\s*const cue = chatterCue\(charId, text\);\s*if \(cue\) audio\.playChatter\(cue\);/);
+  for (const name of ['startSprouts', 'startNewGame']) {
+    const body = app.slice(app.indexOf(`function ${name}(`));
+    assert.match(body.slice(0, body.indexOf('\n}')), /audio\.stopChatter\(\);/, name);
+  }
 });
 
 test('a line posted while the sound bank is still loading is spoken once it is ready', async () => {

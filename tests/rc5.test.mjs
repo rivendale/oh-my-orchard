@@ -79,14 +79,15 @@ function setup(narrow = false) {
   });
   const diorama = { setSeason() {}, enabled: true, setEnabled(on) { this.enabled = on; } };
   const source = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  const spoken = [];
   return runInNewContext(source.slice(source.indexOf('let view3dEnabled'), source.indexOf('view3dEnabled = diorama.init()')) + `
     state = gameState;
     view3dEnabled = true;
-    ({ $, document, state, beginRoll, postChatMessage, showGameOver, renderHud, renderActionDock, renderCharacterPicker, renderTradeLists, openModal, closeModal, diorama })
+    ({ $, document, state, spoken, beginRoll, postChatMessage, showGameOver, renderHud, renderActionDock, renderCharacterPicker, renderTradeLists, openModal, closeModal, diorama })
   `, { ...engine, ...roundView, toastPolicy, chatterCue,
     window: { matchMedia: () => ({ matches: narrow }), setTimeout() {} },
     document, HTMLElement: Element, gameState: state, diorama,
-    loadGameSnapshot: () => null, loadUnlockedTrophies: () => new Set(), TROPHY_DEFS: [], audio: { setSeason() {}, playClick() {}, playVoice() {}, playChatter() {} },
+    loadGameSnapshot: () => null, loadUnlockedTrophies: () => new Set(), TROPHY_DEFS: [], audio: { setSeason() {}, playClick() {}, playVoice() {}, playChatter(cue) { spoken.push(cue); } }, spoken,
     turntable: { ready: true, setVisible() {}, showCharacter() {} } });
 }
 
@@ -466,6 +467,16 @@ test('phone chatter keeps suppressed lines in the sidebar', () => {
   post('result');
   assert.equal($('banter-toast-stack').childElementCount, 0);
   assert.equal($('chat-list').childElementCount, 4);
+});
+
+test('Valley Chatter speaks a farmer\'s own line, never the player\'s and never a generic reply', () => {
+  const { spoken, postChatMessage } = setup();
+  const line = 'Hoo-hoo, welcome to another fine round in the valley! 🦉🌿';
+  postChatMessage({ charId: 'wise-owl', name: 'You', text: line, isHuman: true, toast: false });
+  postChatMessage({ charId: 'wise-owl', name: 'Owl', text: 'Hear, hear! Pass the cider! 🍎', toast: false });
+  assert.deepEqual([...spoken], []);
+  postChatMessage({ charId: 'wise-owl', name: 'Owl', text: line, toast: false });
+  assert.deepEqual([...spoken], ['wise-owl-greet']);
 });
 
 test('round one shows one objective and a warning before focusing the risky card', () => {
