@@ -112,6 +112,19 @@ const CHAR_VOICE = {
   },
 };
 
+/** Every fixed farmer line as [clip id, farmer, text]: the lines that have a recorded voice clip. */
+export function chatterCues() {
+  return Object.entries(CHAR_VOICE).flatMap(([charId, lines]) =>
+    Object.entries(lines).map(([key, text]) => [`${charId}-${key}`, charId, text]));
+}
+
+/** The clip id for a line when it is one of that farmer's own fixed lines; null for replies and built lines. */
+export function chatterCue(charId, text) {
+  const lines = Object.hasOwn(CHAR_VOICE, charId) ? CHAR_VOICE[charId] : null;
+  const key = lines && Object.keys(lines).find((k) => lines[k] === text);
+  return key ? `${charId}-${key}` : null;
+}
+
 const REPLIES = {
   agree: [
     'Could not have said it better myself! ✨',

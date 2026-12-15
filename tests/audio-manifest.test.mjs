@@ -22,6 +22,9 @@ test('every file the manifest names exists', () => {
     ...Object.values(manifest.voices || {}).flat(),
     ...Object.values(manifest.music || {}),
     ...Object.values(manifest.sfx || {}).flat(),
+    ...Object.values(manifest.chatter || {}),
+    ...Object.values(manifest.reactions || {}),
+    ...Object.values(manifest.narrator || {}),
   ];
   assert.ok(files.length > 0);
   for (const f of files) assert.ok(existsSync(new URL(`assets/audio/${f}`, root)), `missing ${f}`);

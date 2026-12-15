@@ -48,6 +48,13 @@ export class ElevenLabsAudioBank {
     this.pendingSeason = null;
     this.lastVoiceAt = 0;
     this.voiceCooldownMs = 14_000;
+    // Spoken chatter (rc15): one farmer line at a time, never over a reaction, and not every few seconds.
+    this.chatterNextAt = 0;        // audio-clock time before which no chatter may start
+    this.chatterCooldownSec = 12;
+    this.chatterDecoding = false;
+    this.chatterMaxWaitSec = 5;
+    this.voiceBusyUntil = 0;
+    this.chatterSrc = null;
   }
 
   async init() {
@@ -122,6 +129,8 @@ export class ElevenLabsAudioBank {
     const buf = bag.next();
     if (!buf) return false;
     this.lastVoiceAt = nowMs;
+    // A reaction or a farmer's pick line always wins over chatter that is speaking or about to.
+    this.stopChatter();
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
     const g = this.ctx.createGain();
@@ -129,6 +138,48 @@ export class ElevenLabsAudioBank {
     src.connect(g);
     g.connect(this.voiceBus);
     src.start(this.ctx.currentTime);
+    // Voices may overlap each other, so the room is busy until the last one ends.
+    this.voiceBusyUntil = Math.max(this.voiceBusyUntil, this.ctx.currentTime + (buf.duration || 0));
+    return true;
+  }
+
+  /** Drops chatter that is decoding, scheduled or speaking: a reaction, a pick line or a new game takes over.
+   *  The 12 seconds keep running, so a restart never puts two lines close together. */
+  stopChatter() {
+    this.chatterToken = (this.chatterToken || 0) + 1;
+    try { this.chatterSrc?.stop(); } catch { /* already ended */ }
+    this.chatterSrc = null;
+  }
+
+  /** Plays one recorded chatter line (manifest.chatter). Clips decode on first use: 72 of them are not preloaded.
+   *  Every time here is audio-clock time, the clock the clips play on, so a hidden tab cannot bunch two lines up. */
+  async playChatter(cueId, { gain = 0.9 } = {}) {
+    const file = this.manifest?.chatter && Object.hasOwn(this.manifest.chatter, cueId) ? this.manifest.chatter[cueId] : null;
+    if (!file || !this.ctx || !this.voiceBus) return false;
+    if (this.ctx.state && this.ctx.state !== 'running') return false;
+    if (this.chatterDecoding || this.ctx.currentTime < this.chatterNextAt) return false;
+    const token = this.chatterToken = (this.chatterToken || 0) + 1;
+    this.chatterDecoding = true;
+    let buf;
+    try { buf = await this._decodeFile(file); } finally { this.chatterDecoding = false; }
+    if (!buf || token !== this.chatterToken) return false;
+    if (this.ctx.state && this.ctx.state !== 'running') return false;
+    const now = this.ctx.currentTime;
+    if (now < this.chatterNextAt) return false;
+    const wait = Math.max(0, this.voiceBusyUntil - now);
+    if (wait > this.chatterMaxWaitSec) return false;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const g = this.ctx.createGain();
+    g.gain.value = gain;
+    src.connect(g);
+    g.connect(this.voiceBus);
+    const at = now + wait + (wait ? 0.25 : 0);
+    try { this.chatterSrc?.stop(); } catch { /* already ended */ }   // never two chatter clips at once
+    src.start(at);
+    this.chatterSrc = src;
+    this.chatterStartsInSec = at - now;
+    this.chatterNextAt = at + this.chatterCooldownSec;
     return true;
   }
 

@@ -41,6 +41,7 @@ import {
   generateTradeBanter,
   generateEmojiReply,
   generateActionBanter,
+  chatterCue,
 } from './banter.js';
 import {
   TROPHY_DEFS,
@@ -345,6 +346,10 @@ function postChatMessage({ charId, name, text, isHuman = false, toast = true, ro
   chatHistory.unshift({ charId, name, text, isHuman, round: msgRound });
   if (chatHistory.length > 40) chatHistory.length = 40;
   renderChatList();
+  if (!isHuman) {
+    const cue = chatterCue(charId, text);
+    if (cue) audio.playChatter(cue);
+  }
 
   if (toast) {
     const stack = $('banter-toast-stack');
@@ -613,6 +618,7 @@ function renderCharacterPicker() {
 
 function startSprouts() {
   audio.cancelPendingReaction();
+  audio.stopChatter();
   closeModal('start-modal', { restoreFocus: false });
   openSprouts(diorama, audio, () => openModal('start-modal'));
 }
@@ -620,6 +626,7 @@ function startSprouts() {
 function startNewGame() {
   if ($('sel-mode').value === 'sprouts') return startSprouts();
   audio.cancelPendingReaction();
+  audio.stopChatter();
   clearPendingTimers();
   audio.playPlant();
   const mode = $('sel-mode').value;
