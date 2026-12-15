@@ -57,6 +57,7 @@ One voice, Matilda (ElevenLabs), mastered to -18 LUFS, peaks at or below -2 dBTP
 | 20-oops-plum | Oops, that's a plum! Try apple! |
 | 21-one-two-three | One, two, three! Basket full! |
 | 22-hooray-picnic | Hooray! Time for our orchard picnic! |
+| 23-pat-the-dirt | Pat the dirt twice! |
 
 Line 17 names apples and line 20 names plum and apple: play them only when those are the fruits on screen.
 

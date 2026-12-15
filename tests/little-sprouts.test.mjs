@@ -119,8 +119,8 @@ check('audio bank schedules both ducks before speech and respects quiet', ({ spe
 check('all numbered narrator clips and bunny are installed', ({ start }) => {
   const manifest = kind => JSON.parse(readFileSync('assets/' + kind + '/manifest.json'));
   const lines = manifest('audio').narrator;
-  assert.equal(Object.keys(lines).length, 22);
-  for (let i = 1; i <= 22; i++) {
+  assert.equal(Object.keys(lines).length, 23);
+  for (let i = 1; i <= 23; i++) {
     assert.ok(lines[i].startsWith('narrator/narrator-' + String(i).padStart(2, '0') + '-'));
     assert.ok(statSync('assets/audio/' + lines[i]).size > 0);
   }
@@ -261,7 +261,7 @@ check('only offered seeds and the current action count toward a turn', api => {
   assert.equal(later.pats, null);
   assert.equal(api.interact(s, s.fruit, undefined, false).firstListen, false);
   const planted = api.interact(hinted, s.fruit);
-  assert.equal(api.prompt(planted), 'Pat the dirt twice');
+  assert.equal(api.prompt(planted), 23);
   assert.equal(api.interact(planted, s.fruit), planted);
   assert.equal(api.interact(planted, 'pat', 'hole'), planted);
   const watering = api.interact(api.interact(planted, 'pat'), 'pat').pending;
@@ -417,6 +417,7 @@ import { runInNewContext } from 'node:vm';
 function listeningRoom(fault, extras = {}) {
   const timers = new Map();
   let now = 0, source;
+  const decoded = [];
   async function advance(ms) {
     const end = now + ms;
     for (;;) {
@@ -456,8 +457,8 @@ function listeningRoom(fault, extras = {}) {
     } },
     bankReady: fault === 'manifest' ? new Promise(() => {}) : Promise.resolve(),
     bank: {
-      manifestReady: fault !== 'manifest', manifest: { narrator: { 1: fault === 'missing' ? null : 'file', 2: 'intro' } },
-      _decodeFile: () => fault === 'decode' ? new Promise(() => {}) : fault === 'bad' ? null : {},
+      manifestReady: fault !== 'manifest', manifest: { narrator: { 1: fault === 'missing' ? null : 'file', 2: 'intro', 23: 'pat' } },
+      _decodeFile: file => (decoded.push(file), 0) || fault === 'decode' ? new Promise(() => {}) : fault === 'bad' ? null : {},
     },
   };
   const code = readFileSync(new URL('../little-sprouts.js', import.meta.url), 'utf8').replaceAll('export ', '');
@@ -466,7 +467,7 @@ function listeningRoom(fault, extras = {}) {
     setTimeout(fn, delay) { timers.set(fn, now + Math.max(delay, 50)); return fn; },
     clearTimeout: fn => timers.delete(fn),
   });
-  return { audio, advance, source: () => source, voice: api.narrator(audio), enter() {
+  return { audio, advance, decoded, source: () => source, voice: api.narrator(audio), enter() {
     this.heard = api.openSprouts({ canvas: new Node(), sproutPlot: () => null }, audio, () => {});
     return document.body.children[0];
   } };
@@ -571,38 +572,45 @@ for (const [id, match] of [['O06', /This play session/], ['O12', /first prompt.*
   });
 }
 
-test('O07 narrator and Replay say the soil instruction and both pats fill dots', () => {
-  const spoken = [];
+test('O07 narrator and Replay say the soil instruction in the recorded voice and both pats fill dots', () => {
+  // Nick 12-15: the soil line was read by the browser's own speech voice, not the narrator. It is clip 23 now,
+  // and nothing in Little Sprouts may reach for system speech again.
+  let system = 0;
   const room = listeningRoom('missing', {
     Math: Object.assign(Object.create(Math), { random: () => 0 }),
-    SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
-    speechSynthesis: { speak(line) { spoken.push(line.text); }, cancel() {} },
+    SpeechSynthesisUtterance: class { constructor() { system++; } },
+    speechSynthesis: { speak() { system++; }, cancel() { system++; } },
   });
   const root = room.enter();
   const click = id => descendants(root).find(n => n.className === 'sprout-' + id).onclick();
+  const pats = () => room.decoded.filter(file => file === 'pat').length;
   click('play');
   click('apple');
-  assert.deepEqual(spoken, ['Pat the dirt twice']);
+  assert.equal(pats(), 1);
   click('listen');
-  assert.equal(spoken[1], spoken[0]);
+  assert.equal(pats(), 2);
   for (const dots of ['○ ○', '● ○', '● ●']) {
     assert.ok(descendants(root).some(n => n.textContent === dots), dots);
     if (dots !== '● ●') click('soil');
   }
+  assert.equal(system, 0);
 });
 
-test('O07 stopping system speech cancels its callback and restores quiet mode', async () => {
-  let cancelled = 0, completed = 0;
-  const room = listeningRoom('missing', {
-    SpeechSynthesisUtterance: class {},
-    speechSynthesis: { speak() {}, cancel() { cancelled++; } },
-  });
+test('O07 no narration path uses system speech', () => {
+  const code = readFileSync(new URL('../little-sprouts.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(code, /speechSynthesis|SpeechSynthesisUtterance/);
+});
+
+test('O07 stopping the recorded soil line cancels its callback and restores quiet mode', async () => {
+  let completed = 0;
+  const room = listeningRoom('missing');
   const levels = [];
   room.audio.musicDuck.gain.setValueAtTime = level => levels.push(level);
-  const speaking = room.voice.say(['Pat the dirt twice'], true, () => completed++);
+  const speaking = room.voice.say([23], true, () => completed++);
+  await new Promise(resolve => setImmediate(resolve));
   room.voice.stop(true);
   assert.equal(await speaking, false);
-  assert.equal(cancelled, 1);
+  assert.equal(room.source().stopped, true);
   assert.equal(completed, 0);
   assert.equal(levels.at(-1), 0);
 });
