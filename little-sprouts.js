@@ -27,7 +27,7 @@ function plant(s, random) {
 
 export function prompt(s) {
   if (s.pending || s.step === 'growing') return null;
-  if (s.step === 'plant' && s.pats != null) return 'Pat the dirt twice';
+  if (s.step === 'plant' && s.pats != null) return 23;
   if (s.open && s.step === 'plant') return 2;
   switch (s.step) {
     case 'friend': return 1;
@@ -279,7 +279,7 @@ function picture(id, tree = false) {
 
 // Each new action cancels the entire old queue, including pending decodes.
 function narrator(audio) {
-  let version = 0, source, utterance, cancelWait;
+  let version = 0, source, cancelWait;
   // Bound each wait and release it immediately when a new action interrupts speech.
   function bounded(promise) {
     let timer;
@@ -290,10 +290,6 @@ function narrator(audio) {
     }).finally(() => clearTimeout(timer));
   }
   function silence(quiet) {
-    if (utterance) {
-      speechSynthesis.cancel();
-      utterance = null;
-    }
     if (source) {
       source.onended = null;
       source.stop();
@@ -320,23 +316,6 @@ function narrator(audio) {
       for (const id of lines) {
         // The prompt is last. Earlier feedback cannot earn listening credit.
         played = false;
-        // The recorded bank has no soil instruction. Keep system speech on the
-        // same cancellation, ducking and timeout path as the recorded lines.
-        if (typeof id === 'string') {
-          if (audio.muted || !globalThis.speechSynthesis || !globalThis.SpeechSynthesisUtterance) continue;
-          utterance = new SpeechSynthesisUtterance(id);
-          utterance.lang = 'en-US';
-          background(audio, quiet ? 0 : 10 ** (-30 / 20));
-          played = await bounded(new Promise(resolve => {
-            utterance.onend = () => resolve(!audio.muted);
-            utterance.onerror = () => resolve(false);
-            speechSynthesis.speak(utterance);
-          }));
-          if (version !== request) return false;
-          utterance = null;
-          background(audio, quiet ? 0 : 1);
-          continue;
-        }
         const file = audio.bank?.manifest?.narrator?.[id];
         if (!file || audio.muted) continue;
         const buffer = await bounded(audio.bank._decodeFile(file));
