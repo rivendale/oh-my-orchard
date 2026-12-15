@@ -106,34 +106,22 @@
       "sfx/ui-wood-tap-2.ogg"
     ],
     "win-fanfare": [
-      "sfx/win-fanfare-1.ogg",
-      "sfx/win-fanfare-2.ogg",
-      "sfx/win-fanfare-3.ogg"
+      "sfx/win-fanfare-2.ogg"
     ],
     "ui-pop": [
-      "sfx/ui-pop-1.ogg",
-      "sfx/ui-pop-2.ogg",
-      "sfx/ui-pop-3.ogg"
+      "sfx/ui-pop-2.ogg"
     ],
     "insurance-shield": [
-      "sfx/insurance-shield-1.ogg",
-      "sfx/insurance-shield-2.ogg",
-      "sfx/insurance-shield-3.ogg"
+      "sfx/insurance-shield-2.ogg"
     ],
     "dice-safe": [
-      "sfx/dice-safe-1.ogg",
-      "sfx/dice-safe-2.ogg",
-      "sfx/dice-safe-3.ogg"
+      "sfx/dice-safe-2.ogg"
     ],
     "dice-hit": [
-      "sfx/dice-hit-1.ogg",
-      "sfx/dice-hit-2.ogg",
-      "sfx/dice-hit-3.ogg"
+      "sfx/dice-hit-2.ogg"
     ],
     "dice-insured": [
-      "sfx/dice-insured-1.ogg",
-      "sfx/dice-insured-2.ogg",
-      "sfx/dice-insured-3.ogg"
+      "sfx/dice-insured-2.ogg"
     ]
   },
   "music": {
