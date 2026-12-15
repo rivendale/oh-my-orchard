@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import * as engine from '../engine.js';
 import * as roundView from '../round-view.js';
-import { toastPolicy } from '../banter.js';
+import { toastPolicy, chatterCue } from '../banter.js';
 import { OrchardAudio } from '../audio.js';
 import { Orchard3DDiorama, normalizeOriginAndHeight } from '../orchard-3d-stage.js';
 import * as THREE from '../vendor/three/three.module.js';
@@ -83,10 +83,10 @@ function setup(narrow = false) {
     state = gameState;
     view3dEnabled = true;
     ({ $, document, state, beginRoll, postChatMessage, showGameOver, renderHud, renderActionDock, renderCharacterPicker, renderTradeLists, openModal, closeModal, diorama })
-  `, { ...engine, ...roundView, toastPolicy,
+  `, { ...engine, ...roundView, toastPolicy, chatterCue,
     window: { matchMedia: () => ({ matches: narrow }), setTimeout() {} },
     document, HTMLElement: Element, gameState: state, diorama,
-    loadGameSnapshot: () => null, loadUnlockedTrophies: () => new Set(), TROPHY_DEFS: [], audio: { setSeason() {}, playClick() {}, playVoice() {} },
+    loadGameSnapshot: () => null, loadUnlockedTrophies: () => new Set(), TROPHY_DEFS: [], audio: { setSeason() {}, playClick() {}, playVoice() {}, playChatter() {} },
     turntable: { ready: true, setVisible() {}, showCharacter() {} } });
 }
 

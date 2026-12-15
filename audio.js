@@ -484,6 +484,18 @@ export class OrchardAudio {
     return false;
   }
 
+  /** One spoken Valley Chatter line. The bank decides whether it may speak now; this only handles mute and ducking. */
+  async playChatter(cueId) {
+    if (this.muted) return false;
+    this.unlock();
+    // The game's first greeting is posted while the manifest is still loading: wait for it, not skip the line.
+    await this.bankReady?.catch(() => {});
+    if (this.muted || !this.bank?.playChatter) return false;
+    const played = await this.bank.playChatter(cueId);
+    if (played && !this.muted) this.duckAmbience(0.32, 3.2);
+    return played;
+  }
+
   playReaction(charId, verdict) {
     return this.playVoice(`${charId}-${verdict}`, { force: true, reaction: true });
   }

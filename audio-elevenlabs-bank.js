@@ -48,6 +48,12 @@ export class ElevenLabsAudioBank {
     this.pendingSeason = null;
     this.lastVoiceAt = 0;
     this.voiceCooldownMs = 14_000;
+    // Spoken chatter (rc15): one farmer line at a time, never over a reaction, and not every few seconds.
+    this.lastChatterAt = 0;
+    this.chatterCooldownMs = 12_000;
+    this.chatterMaxWaitSec = 5;
+    this.voiceBusyUntil = 0;
+    this.chatterSrc = null;
   }
 
   async init() {
@@ -122,6 +128,9 @@ export class ElevenLabsAudioBank {
     const buf = bag.next();
     if (!buf) return false;
     this.lastVoiceAt = nowMs;
+    // A reaction or a farmer's pick line always wins over chatter that is speaking or about to.
+    this.chatterSrc?.stop();
+    this.chatterSrc = null;
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
     const g = this.ctx.createGain();
@@ -129,6 +138,31 @@ export class ElevenLabsAudioBank {
     src.connect(g);
     g.connect(this.voiceBus);
     src.start(this.ctx.currentTime);
+    this.voiceBusyUntil = this.ctx.currentTime + (buf.duration || 0);
+    return true;
+  }
+
+  /** Plays one recorded chatter line (manifest.chatter). Clips decode on first use: 72 of them are not preloaded. */
+  async playChatter(cueId, { gain = 0.9 } = {}) {
+    const file = this.manifest?.chatter && Object.hasOwn(this.manifest.chatter, cueId) ? this.manifest.chatter[cueId] : null;
+    if (!file || !this.ctx || !this.voiceBus) return false;
+    const nowMs = Date.now();
+    if (nowMs - this.lastChatterAt < this.chatterCooldownMs) return false;
+    this.lastChatterAt = nowMs;
+    const buf = await this._decodeFile(file);
+    if (!buf || this.lastChatterAt !== nowMs) return false;
+    const wait = Math.max(0, this.voiceBusyUntil - this.ctx.currentTime);
+    if (wait > this.chatterMaxWaitSec) return false;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const g = this.ctx.createGain();
+    g.gain.value = gain;
+    src.connect(g);
+    g.connect(this.voiceBus);
+    const at = this.ctx.currentTime + wait + (wait ? 0.25 : 0);
+    src.start(at);
+    this.chatterSrc = src;
+    this.voiceBusyUntil = at + (buf.duration || 0);
     return true;
   }
 
