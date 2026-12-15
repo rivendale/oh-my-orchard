@@ -153,6 +153,8 @@ export class ElevenLabsAudioBank {
   async playChatter(cueId, { gain = 0.9 } = {}) {
     const file = this.manifest?.chatter && Object.hasOwn(this.manifest.chatter, cueId) ? this.manifest.chatter[cueId] : null;
     if (!file || !this.ctx || !this.voiceBus) return false;
+    // A hidden tab suspends the audio clock while wall time runs on: schedule nothing against a stopped clock.
+    if (this.ctx.state && this.ctx.state !== 'running') return false;
     const nowMs = Date.now();
     if (nowMs - this.lastChatterAt < this.chatterCooldownMs) return false;
     this.lastChatterAt = nowMs;
@@ -168,6 +170,7 @@ export class ElevenLabsAudioBank {
     src.connect(g);
     g.connect(this.voiceBus);
     const at = this.ctx.currentTime + wait + (wait ? 0.25 : 0);
+    try { this.chatterSrc?.stop(); } catch { /* already ended */ }   // never two chatter clips at once
     src.start(at);
     this.chatterSrc = src;
     this.chatterStartsInSec = at - this.ctx.currentTime;
