@@ -12,8 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 CSP = (
-    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-    "media-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; "
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
+    "media-src 'self'; connect-src 'self' blob:; frame-ancestors 'none'; form-action 'none'; "
     "base-uri 'none'; object-src 'none'"
 )
 RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
