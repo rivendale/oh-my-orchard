@@ -169,6 +169,24 @@ test('a line cut off after it started speaking still holds the next one back (#4
   bank.stopChatter();
   ctx.currentTime = 105;
   assert.equal(await bank.playChatter('banker-cat-idle'), false);
+  ctx.currentTime = 111.9;
+  assert.equal(await bank.playChatter('banker-cat-idle'), false);
+  ctx.currentTime = 112.1;
+  assert.equal(await bank.playChatter('banker-cat-idle'), true);
+});
+
+test('a delayed line ducks for its own length when it starts speaking (#48)', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const audio = new OrchardAudio();
+  const ducks = [];
+  audio.unlock = () => {};
+  audio.duckAmbience = (level, sec) => ducks.push(sec);
+  audio.bank = { chatterStartsInSec: 3, chatterSrc: {}, chatterDurationSec: 4.2, playChatter: async () => true };
+  assert.equal(await audio.playChatter('wise-owl-greet'), true);
+  assert.deepEqual(ducks, []);
+  t.mock.timers.tick(3000);
+  assert.equal(ducks.length, 1);
+  assert.ok(ducks[0] >= 4.2, `ducked for ${ducks[0]} s under a delayed 4.2 s line`);
 });
 
 test('the music stays ducked for as long as the line runs (#48)', async () => {
