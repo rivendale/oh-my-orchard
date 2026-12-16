@@ -182,7 +182,26 @@ test('the music stays ducked for as long as the line runs (#48)', async () => {
   assert.ok(ducks[0] >= 4.2, `ducked for ${ducks[0]} s under a 4.2 s line`);
   audio.bank = { chatterSrc: {}, chatterDurationSec: 1.5, playChatter: async () => true };
   await audio.playChatter('wise-owl-greet');
-  assert.ok(ducks[1] < 3.2, `a 1.5 s line ducked for ${ducks[1]} s`);
+  assert.ok(ducks[1] >= 1.5 && ducks[1] < 3.2, `a 1.5 s line ducked for ${ducks[1]} s`);
+});
+
+test('a reaction stops a chatter line that is already speaking', async () => {
+  const { bank, ctx, started } = room();
+  bank.voiceBags.set('r', { next: () => ({ file: 'r', duration: 2 }) });
+  assert.equal(await bank.playChatter('wise-owl-greet'), true);   // starts at 100
+  ctx.currentTime = 101;
+  assert.equal(bank.playVoice('r', { force: true }), true);
+  assert.equal(started[0].src.stopped, true);
+});
+
+test('a line longer than the 12 seconds is stopped when the next line starts', async () => {
+  const { bank, ctx, started } = room();
+  bank._decodeFile = async file => ({ file, duration: 20 });
+  assert.equal(await bank.playChatter('wise-owl-greet'), true);
+  ctx.currentTime = 112.1;
+  assert.equal(await bank.playChatter('banker-cat-idle'), true);
+  assert.equal(started[0].src.stopped, true);
+  assert.equal(started[1].src.stopped, false);
 });
 
 test('the bank reports how long the line it just scheduled runs (#48)', async () => {
