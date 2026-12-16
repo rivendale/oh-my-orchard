@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as stage from '../orchard-3d-stage.js';
 import * as THREE from '../vendor/three/three.module.js';
 import { createPost } from '../orchard-post.js';
@@ -395,4 +396,19 @@ test('O14 only sustained slow frames at the floor offer lighter view once', () =
   }
   for (let i = 0; i < 480; i++) d._sampleFrame(now += 32);
   assert.equal(offers, 1);
+});
+
+// The model loader fetches its color textures as blob: addresses. The built game allows them; the local preview server
+// did not, so every model showed plain white there and only there.
+test('the local preview server lets through the same image and fetch sources as the built game', () => {
+  const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
+  const sources = (text, name) => {
+    const found = text.match(new RegExp(`${name} ([^;]*);`));
+    assert.ok(found, `no ${name} rule`);
+    return found[1].trim().split(/\s+/).sort();
+  };
+  const server = read('../server.py'), build = read('../scripts/build.mjs');
+  for (const name of ['img-src', 'connect-src']) {
+    assert.deepEqual(sources(server, name), sources(build, name), name);
+  }
 });
