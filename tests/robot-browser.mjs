@@ -87,8 +87,9 @@ for (let n = 1; n <= Number(GAMES); n++) {
         await build.first().click();
       }
       rounds++;
-      if (rng() < 0.12) {
-        await page.waitForTimeout(rng() * 1500); // close the page while the die is rolling
+      if (rng() < 0.2) {
+        // Close the page at once, before the round is settled, or a little later while the die is rolling.
+        if (rng() < 0.5) await page.waitForTimeout(rng() * 1500);
         await resume();
         const back = await saved();
         assert.ok(back.round > turn.round || back.phase !== 'action', 'a reload gave the move back');
