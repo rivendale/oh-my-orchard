@@ -1,0 +1,21 @@
+# Report only: prints how much test code and instruction text a pull request adds. It never fails a pull request.
+# One-week trial approved by Nick on 2026-12-17. On 2026-12-24, keep it or delete this file.
+name: overbuilt
+on:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: overbuilt-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the report compares against the base branch
+          persist-credentials: false
+      - uses: rivendale/overbuilt@0337b2ba93f112fc71867c6034533f82f04ee1ee # main, 2026-12-17
+        continue-on-error: true
