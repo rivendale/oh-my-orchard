@@ -45,24 +45,54 @@ const MOVES = [
 // 'ai' leaves the human seat to the game's own AI; 'random' has no favorite move.
 const FAVORITE = { mystery: [{ type: 'buy_mystery' }], idle: [{ type: 'extra_work' }], random: [] };
 
+const money = (state) => state.players.map((p) => p.bucks);
+
+// The rules allow one trade, one delivery and one move a round. A repeat must be refused and change nothing.
+function refused(state, what, repeat) {
+  const before = JSON.stringify(snap(state));
+  let ok;
+  try {
+    ok = repeat()?.ok ?? true;
+  } catch {
+    ok = false;
+  }
+  assert.ok(!ok, `a ${what} in one round was allowed`);
+  assert.equal(JSON.stringify(snap(state)), before, `a refused ${what} changed the game`);
+}
+
 function humanTurn(state, rng, policy) {
   if (policy === 'ai') return;
   const me = state.players[0];
-  if (canFulfillStandOrder(state) && rng() < 0.7) assert.ok(fulfillStandOrder(state).ok);
+  if (canFulfillStandOrder(state) && rng() < 0.7) {
+    const before = money(state);
+    const { ok, rewardBucks } = fulfillStandOrder(state);
+    assert.ok(ok);
+    before[0] += rewardBucks;
+    assert.deepEqual(money(state), before, 'a delivery paid the wrong amount');
+    refused(state, 'second delivery', () => fulfillStandOrder(state));
+  }
   const rival = pick(rng, state.players.slice(1));
   if (rng() < 0.4 && me.groves.length && rival.groves.length) {
     const before = frozen(state);
-    const trade = executeTrade(state, me, rival, pick(rng, me.groves).id, pick(rng, rival.groves).id);
-    if (!trade.ok) assert.equal(frozen(state), before, 'a refused trade changed the game');
+    const purses = money(state);
+    const offer = () => executeTrade(state, me, rival, pick(rng, me.groves).id, pick(rng, rival.groves).id);
+    if (offer().ok) {
+      assert.deepEqual(money(state), purses, 'a trade moved money');
+      refused(state, 'second trade', offer);
+    } else {
+      assert.equal(frozen(state), before, 'a refused trade changed the game');
+    }
   }
   for (const move of [...FAVORITE[policy], ...shuffle(MOVES, rng)]) {
     const before = frozen(state);
     try {
       applyPlayerAction(state, me, move);
-      return;
     } catch {
       assert.equal(frozen(state), before, `a refused ${move.type} changed the game`);
+      continue;
     }
+    refused(state, 'second move', () => applyPlayerAction(state, me, { type: 'extra_work' }));
+    return;
   }
   assert.fail('the player has no legal move');
 }
