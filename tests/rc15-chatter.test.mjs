@@ -73,6 +73,7 @@ test('the 12 seconds count from when a delayed clip starts speaking, not from wh
   bank.voiceBags.set('r', { next: () => ({ file: 'r', duration: 4 }) });
   bank.playVoice('r', { force: true });
   assert.equal(await bank.playChatter('wise-owl-greet'), true);   // starts at 104.25
+  assert.equal(bank.chatterStartsInSec, 4.25);   // what the music waits for before it dips
   ctx.currentTime = 115;
   assert.equal(await bank.playChatter('banker-cat-idle'), false);
   ctx.currentTime = 116.3;
