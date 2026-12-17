@@ -1,5 +1,5 @@
 # Report only: prints how much test code and instruction text a pull request adds. It never fails a pull request.
-# One-week trial approved by Nick on 2026-12-17. On 2026-12-24, keep it or delete this file.
+# One-week trial approved by Nick on 2026-12-17. On 2026-12-26, keep it or delete this file.
 name: overbuilt
 on:
   pull_request:
@@ -17,5 +17,5 @@ jobs:
         with:
           fetch-depth: 0 # the report compares against the base branch
           persist-credentials: false
-      - uses: rivendale/overbuilt@0337b2ba93f112fc71867c6034533f82f04ee1ee # main, 2026-12-17
+      - uses: rivendale/overbuilt@b498d96b786c0ee97e7fc1cb32d30588f1d61be8 # v0.2.0
         continue-on-error: true
