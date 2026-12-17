@@ -14,8 +14,11 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true # a failed or slow checkout must not fail the pull request either
+        timeout-minutes: 2
         with:
           fetch-depth: 0 # the report compares against the base branch
           persist-credentials: false
       - uses: rivendale/overbuilt@b498d96b786c0ee97e7fc1cb32d30588f1d61be8 # v0.2.0
         continue-on-error: true
+        timeout-minutes: 2
