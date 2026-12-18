@@ -798,7 +798,7 @@ export class Orchard3DDiorama {
     this.scene = new THREE.Scene();
     const theme = seasonPalette('spring');
     this.scene.background = makeSkyTexture(theme);
-    if (this.renderer?.isWebGLRenderer && this.renderer.extensions.has('EXT_color_buffer_float')) {
+    if (this.tier < LAST_TIER && this.renderer?.isWebGLRenderer && this.renderer.extensions.has('EXT_color_buffer_float')) {
       this.envRT = makeValleyEnvironment(this.renderer);
       this.scene.environment = this.envRT.texture;
       this.scene.environmentIntensity = theme.envInt;
@@ -1379,7 +1379,11 @@ export class Orchard3DDiorama {
       shadow.map = null;
       shadow.mapSize.set(settings.shadow, settings.shadow);
     }
-    if (next === LAST_TIER && this.scene) this.scene.environment = null;
+    if (next === LAST_TIER) {
+      if (this.scene) this.scene.environment = null;
+      this.envRT?.dispose();
+      this.envRT = null;
+    }
     this.motes.count = settings.particles;
   }
 
