@@ -76,9 +76,9 @@ const SHADOW_RADIUS = 2;
 const SHADOW_CAMERA = { left: -4.8, right: 7.4, bottom: -4, top: 8.2, near: 6, far: 20 };
 const CONTACT = { size: 128, diameter: 1.14, lift: 0.004, ink: 'rgba(39,22,12,0.62)', fade: 'rgba(39,22,12,0)' };
 const FARMER = { x: -3.35, z: 1.85, clearance: 0.4 };
-const BED = { count: 16, initial: 12, rimBands: 1, radius: 0.46, height: 0.04, segments: 40, bands: 6, rim: 0.035, edge: 0.012, border: 0x3a2a1e };
-const SOIL = { size: 256, seed: 7363, loam: '#5e412d', ridge: '#7d5a3d', trough: '#3b281c',
-  rows: 7, width: 6, bend: 16, grains: 7000, fleck: 3, light: '#e8c99a30', dark: '#1e120c60' };
+const BED = { count: 16, initial: 12, rimBands: 1, radius: 0.46, height: 0.04, segments: 40, bands: 6, rim: 0.035, edge: 0.012, border: 0x8e603b };
+const SOIL = { size: 256, seed: 7363, loam: '#895435', ridge: '#b67849', trough: '#653a28',
+  rows: 6, width: 7, bend: 36, grains: 7000, fleck: 3, light: '#e8c99a30', dark: '#50281145' };
 const STAKE = { width: 0.06, height: 0.23, depth: 0.04, back: -0.36, wood: 0xbc8249 };
 const SCATTER = { seed: 363, cap: 360, attempts: 12, clearance: 0.2, halfWidth: 6, back: -2.2, front: 3.4,
   grassEnd: 286, flowerEnd: 344, minScale: 0.7, scaleRange: 0.6 };
@@ -102,7 +102,7 @@ const LCG = { multiplier: 1664525, increment: 1013904223, modulus: 4294967296 };
 
 const SEASON_THEMES = {
   spring: {
-    skyTop: '#a8d8f8',
+    skyTop: '#65b9ed',
     skyMid: '#e6f4dc',
     skyBot: '#f8efd4',
     hills: '#a5bfaa', treeline: '#658e79',
@@ -111,13 +111,13 @@ const SEASON_THEMES = {
     grassB: '#86ba5b',
     path: '#c9a875',
     hemiSky: 0xfff7e2,
-    hemiGround: 0x5c8040,
-    hemiInt: 0.7,
+    hemiGround: 0xad8953,
+    hemiInt: 0.7, envInt: 0.62,
     keyColor: 0xffd49c,
     keyInt: 2.15,
   },
   summer: {
-    skyTop: '#7dc4f6',
+    skyTop: '#459ee7',
     skyMid: '#d5f0ff',
     skyBot: '#f9f1d0',
     hills: '#8bb8ba', treeline: '#477f72',
@@ -126,13 +126,13 @@ const SEASON_THEMES = {
     grassB: '#7ab64d',
     path: '#d2b27c',
     hemiSky: 0xeaf6ff,
-    hemiGround: 0x527d36,
-    hemiInt: 0.73,
+    hemiGround: 0x9d874a,
+    hemiInt: 0.73, envInt: 0.58,
     keyColor: 0xffdfa9,
     keyInt: 2.35,
   },
   autumn: {
-    skyTop: '#c4a482',
+    skyTop: '#b88e82',
     skyMid: '#f2d7b0',
     skyBot: '#f7e0be',
     hills: '#cc9174', treeline: '#995e43',
@@ -141,13 +141,13 @@ const SEASON_THEMES = {
     grassB: '#b99c4a',
     path: '#b88f5c',
     hemiSky: 0xffe4be,
-    hemiGround: 0x7d582d,
-    hemiInt: 0.65,
+    hemiGround: 0xb87c49,
+    hemiInt: 0.65, envInt: 0.66,
     keyColor: 0xffcd85,
     keyInt: 2.2,
   },
   winter: {
-    skyTop: '#9cb7d4',
+    skyTop: '#7eacd8',
     skyMid: '#dce9f4',
     skyBot: '#eff4f8',
     hills: '#a2b7d1', treeline: '#687f99',
@@ -157,7 +157,7 @@ const SEASON_THEMES = {
     path: '#b4a595',
     hemiSky: 0xe4f1ff,
     hemiGround: 0x8ea3b8,
-    hemiInt: 0.82,
+    hemiInt: 0.82, envInt: 0.55,
     keyColor: 0xffe3c6,
     keyInt: 2.05,
   },
@@ -239,40 +239,137 @@ async function loadSharedGlb(relPath, targetHeightM) {
   return master ? master.clone(true) : null;
 }
 
+// A feathered stroke for light breaking through clouds or pooling in hollows.
+function wash(ctx, x, y, w, h, color) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(w, h);
+  const brush = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  brush.addColorStop(0, color);
+  brush.addColorStop(1, color.slice(0, 7) + '00');
+  ctx.fillStyle = brush;
+  ctx.fillRect(-1, -1, 2, 2);
+  ctx.restore();
+}
+
 function makePaintedMeadowTexture(theme) {
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
+  c.width = c.height = 1024;
   const ctx = c.getContext('2d');
+  ctx.scale(2, 2); // Keep lane and scatter in the original 512-unit coordinates.
+  const random = seededRandom(873);
+  const winter = theme.particle === 'snow';
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0, theme.grassB);
+  grad.addColorStop(0, theme.hills);
+  grad.addColorStop(0.14, theme.grassB);
   grad.addColorStop(1, theme.grassA);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 512);
 
-  // Subtle painterly grass strokes
-  for (let i = 0; i < 420; i++) {
-    const x = (i * 73) % 512;
-    const y = (i * 139) % 512;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,235,0.08)' : 'rgba(35,62,22,0.09)';
+  // Sweeping slopes in the distance, broken patches of light nearer the beds.
+  const sun = winter ? '#fffaf0' : '#ffe67e';
+  const shade = winter ? '#648cc0' : '#185e63';
+  for (let i = 0; i < 5; i++) {
+    const band = ctx.createLinearGradient(0, 100, 0, 150);
+    const color = i % 2 ? shade : sun;
+    band.addColorStop(0, color + '29');
+    band.addColorStop(1, color + '00');
+    ctx.fillStyle = band;
     ctx.beginPath();
-    ctx.ellipse(x, y, 14 + (i % 18), 5 + (i % 7), (i % 5) * 0.2, 0, Math.PI * 2);
+    ctx.moveTo(0, 160);
+    for (let x = 0; x <= 512; x += 2) {
+      ctx.lineTo(x, 12 + i * 26 + 14 * Math.sin(x / 52 + i * 2) + 5 * Math.cos(x / 18 + i));
+    }
+    ctx.lineTo(512, 160);
     ctx.fill();
   }
+  for (let i = 0; i < 90; i++) {
+    const x = random() * 512, y = random() * 480;
+    const light = random() < 0.55 ? sun : shade;
+    wash(ctx, x, y, 32 + random() * 64, 14 + random() * 38, light + '47');
+    for (let j = 0; j < 12; j++) {
+      wash(ctx, x + random() * 88 - 44, y + random() * 40 - 20,
+        4 + random() * 14, 2 + random() * 8, light + '33');
+    }
+  }
+  if (!winter) {
+    for (let i = 0; i < 1600; i++) {
+      const x = random() * 512, y = random() * 450;
+      ctx.fillStyle = i % 9 === 0 ? '#ffedaf96' : i % 2 ? '#fffbbc2b' : '#355b4138';
+      for (let j = 0; j < 3; j++) {
+        ctx.beginPath();
+        ctx.ellipse(x + random() * 5, y + random() * 4, 0.9, 0.65, j, 0, TURN);
+        ctx.fill();
+      }
+    }
+  }
 
-  // Warm winding country dirt lane across upper-mid orchard
-  ctx.strokeStyle = theme.path;
-  ctx.lineWidth = 44;
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(-20, 175);
   ctx.bezierCurveTo(150, 140, 320, 215, 530, 170);
-  ctx.stroke();
+  for (const [width, color] of [[44, '#936842'], [42, theme.path], [36, '#ffdb9740'], [24, '#ffecbd38']]) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  }
+  for (let i = 0; i < 260; i++) {
+    const t = random(), u = 1 - t;
+    const cubic = (a, b, c, d) => a * u ** 3 + 3 * b * u * u * t + 3 * c * u * t * t + d * t ** 3;
+    const x = cubic(-20, 150, 320, 530);
+    const y = cubic(175, 140, 215, 170) + (i % 2 ? 1 : -1) * (16 + random() * 4);
+    ctx.fillStyle = i % 3 ? '#80543180' : '#fff0bfaa';
+    ctx.beginPath();
+    ctx.ellipse(x, y, 0.6 + random() * 1.4, 0.9, random(), 0, TURN);
+    ctx.fill();
+  }
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
+}
+
+// Only the narrow strip above the hills changes. Keep the sun and valley fixed
+// while the cloud banks drift, without another scene draw or a full sky upload.
+function paintClouds(ctx, theme, offset) {
+  const g = ctx.createLinearGradient(0, 0, 0, 180);
+  g.addColorStop(0, theme.skyTop);
+  g.addColorStop(0.76, theme.skyMid);
+  g.addColorStop(1, theme.skyBot);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 2048, 180);
+  const random = seededRandom(367);
+  for (const [x, y, scale] of [[50, 72, 1.1], [374, 93, 0.5], [687, 58, 0.84],
+    [1000, 86, 0.48], [1260, 78, 1.15], [1880, 54, 0.78]]) {
+    ctx.save();
+    ctx.translate(x + offset * scale, y);
+    ctx.scale(scale, scale);
+    wash(ctx, 0, -6, 200, 25, '#fff9e7bc');
+    // Each puff catches a thin cream rim above a cooler belly.
+    for (let i = -4; i <= 4; i++) {
+      const r = (54 - 9 * Math.abs(i)) * (0.54 + random() * 0.76);
+      const puff = ctx.createLinearGradient(0, -r, 0, 9);
+      puff.addColorStop(0, '#fff6d9');
+      puff.addColorStop(0.34, '#ffefdacc');
+      puff.addColorStop(0.88, theme.skyTop + '98');
+      puff.addColorStop(1, theme.skyMid + '55');
+      ctx.fillStyle = puff;
+      ctx.beginPath();
+      ctx.ellipse(i * 35, (9 - r) / 2, 23 + r * 0.56, (9 + r) / 2, 0, 0, TURN);
+      ctx.fill();
+    }
+    wash(ctx, 0, 6, 184, 13, theme.skyMid + '8a');
+    ctx.restore();
+  }
+  wash(ctx, 1590, 64, 290, 160, '#ffd68c');
+  wash(ctx, 1590, 64, 102, 94, '#fff3ae');
+  const sun = ctx.createRadialGradient(1590, 64, 23, 1590, 64, 45);
+  sun.addColorStop(0, '#ffffff');
+  sun.addColorStop(0.45, '#ffffed');
+  sun.addColorStop(1, '#fff4bd00');
+  ctx.fillStyle = sun;
+  ctx.fillRect(1545, 19, 90, 90);
 }
 
 function makeSkyTexture(theme) {
@@ -281,63 +378,74 @@ function makeSkyTexture(theme) {
   c.height = 1024;
   const ctx = c.getContext('2d');
   const random = seededRandom(367);
-  // Both cameras look down. The meadow ridge cuts across the upper fifth.
-  const g = ctx.createLinearGradient(0, 0, 0, 205);
-  g.addColorStop(0, theme.skyTop);
-  g.addColorStop(0.68, theme.skyMid);
-  g.addColorStop(1, theme.skyBot);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, c.width, c.height);
+  paintClouds(ctx, theme, 0);
 
-  function wash(x, y, w, h, color) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(w, h);
-    const brush = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-    brush.addColorStop(0, color);
-    brush.addColorStop(1, '#fffcf200');
-    ctx.fillStyle = brush;
-    ctx.fillRect(-1, -1, 2, 2);
-    ctx.restore();
-  }
-  for (let i = 0; i < 9; i++) {
-    const x = random() * c.width, y = 16 + random() * 90;
-    for (let j = -3; j <= 3; j++) {
-      wash(x + j * 36, y + random() * 12, 95, 36 - 6 * Math.abs(j), '#fffaf0aa');
-    }
-  }
-  wash(1590, 75, 240, 200, '#ffda90');
-  wash(1590, 75, 90, 80, '#fff5be');
-  ctx.fillStyle = '#fffde2';
-  ctx.beginPath();
-  ctx.arc(1590, 75, 32, 0, TURN);
-  ctx.fill();
-
-  ctx.fillStyle = theme.hills;
-  ctx.beginPath();
-  ctx.moveTo(0, c.height);
-  for (let x = 0; x <= c.width; x += 4) {
-    ctx.lineTo(x, 139 + 28 * Math.sin(x / 127) + 11 * Math.cos(x / 53));
-  }
-  ctx.lineTo(c.width, c.height);
-  ctx.fill();
-  ctx.fillStyle = theme.treeline;
-  for (let x = -10; x < c.width + 15; x += 9) {
-    const y = 185 + 14 * Math.cos(x / 90) - random() * 17;
-    ctx.fillRect(x - 6, y, 12, c.height - y);
+  // Both cameras look down. Stack two hazy ridges and a closer wooded slope
+  // above row 199, fading each ridge into the horizon colour at its foot.
+  for (let layer = 0; layer < 3; layer++) {
+    const near = layer === 2;
+    const ridge = x => 132 + layer * 28 + 12 * Math.sin(x / 124 + layer * 2)
+      + 6 * Math.cos(x / 47 + layer);
+    const slope = ctx.createLinearGradient(0, 114 + layer * 26, 0, near ? 342 : 182 + layer * 48);
+    slope.addColorStop(0, near ? theme.treeline : theme.hills);
+    slope.addColorStop(1, theme.skyBot);
+    ctx.fillStyle = slope;
+    ctx.globalAlpha = layer === 0 ? 0.64 : 1;
     ctx.beginPath();
-    if (random() < 0.3) {
-      ctx.moveTo(x - 12, y + 5);
-      ctx.lineTo(x, y - 26 - random() * 18);
-      ctx.lineTo(x + 12, y + 5);
-    } else {
-      ctx.arc(x, y, 10 + random() * 8, 0, TURN);
-    }
+    ctx.moveTo(0, c.height);
+    for (let x = 0; x <= c.width; x += 4) ctx.lineTo(x, ridge(x));
+    ctx.lineTo(c.width, c.height);
     ctx.fill();
+    if (!near) continue;
+    for (let x = -10; x < c.width + 15; x += 7) {
+      const y = ridge(x);
+      const h = 12 + random() * 31;
+      ctx.beginPath();
+      if (random() < 0.36) {
+        for (let j = 0; j < 3; j++) {
+          const tip = y - h + j * h * 0.28;
+          ctx.moveTo(x, tip);
+          ctx.lineTo(x + 5 + j * 2, tip + h / 2);
+          ctx.lineTo(x - 5 - j * 2, tip + h / 2);
+        }
+      } else {
+        ctx.ellipse(x, y, 8 + random() * 7, h * 0.58, 0, 0, TURN);
+      }
+      ctx.fill();
+    }
+  }
+  for (let x = 0; x < c.width; x += 240) {
+    wash(ctx, x, 210 + random() * 40, 260, 46, theme.skyBot + '39');
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
   return tex;
+}
+
+function makeValleyEnvironment(renderer) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const gradient = ctx.createLinearGradient(0, 0, 0, c.height);
+  gradient.addColorStop(0, '#89bbec');
+  gradient.addColorStop(0.46, '#ffedcb');
+  gradient.addColorStop(0.58, '#bca965');
+  gradient.addColorStop(1, '#795539');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, c.width, c.height);
+  wash(ctx, 155, 38, 44, 30, '#fffce2');
+  const source = new THREE.CanvasTexture(c);
+  source.colorSpace = THREE.SRGBColorSpace;
+  const generator = new THREE.PMREMGenerator(renderer);
+  try {
+    return generator.fromEquirectangular(source);
+  } finally {
+    generator.dispose();
+    source.dispose();
+  }
 }
 
 // A unit at depth d projects to height * projectionY / (2 * d) CSS pixels.
@@ -514,7 +622,7 @@ function paintSoil(ctx, size) {
   ctx.fillRect(0, 0, size, size);
   ctx.lineWidth = SOIL.width;
   for (let row = 0; row < SOIL.rows; row++) {
-    const y = (row + HALF) * size / SOIL.rows;
+    const y = (row + 0.25 + random() * 0.3) * size / SOIL.rows;
     const bend = random() * SOIL.bend;
     for (const [offset, color] of [[0, SOIL.trough], [SOIL.width, SOIL.ridge]]) {
       ctx.strokeStyle = color;
@@ -528,6 +636,26 @@ function paintSoil(ctx, size) {
     ctx.fillStyle = random() < HALF ? SOIL.dark : SOIL.light;
     ctx.fillRect(random() * size, random() * size, SOIL.fleck, SOIL.fleck);
   }
+  // Break up the furrows with clumps of earth and a sunlit lip.
+  for (let i = 0; i < 150; i++) {
+    const x = random() * size, y = random() * size;
+    const r = 2 + random() * 6;
+    ctx.fillStyle = '#4a261577';
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r * 0.7, x, 0, TURN);
+    ctx.fill();
+    ctx.fillStyle = '#f1bc7888';
+    ctx.fillRect(x, y - r * 0.5, r, r * 0.5);
+  }
+  // RingGeometry maps the circular bed onto the inscribed circle of the canvas.
+  const mid = size / 2;
+  const bevel = ctx.createRadialGradient(mid, mid, 0, mid, mid, mid);
+  bevel.addColorStop(0, '#ffd18a21');
+  bevel.addColorStop(0.76, '#ffd18a00');
+  bevel.addColorStop(0.93, '#56291052');
+  bevel.addColorStop(1, '#ffca7e80');
+  ctx.fillStyle = bevel;
+  ctx.fillRect(0, 0, size, size);
 }
 
 function bedSurface(inner, outer, bands) {
@@ -614,6 +742,7 @@ export class Orchard3DDiorama {
     this.farmStandVisible = false;
     this.plotEntries = new Map(); // slot -> { groveId, fruitId, mesh, soilRing, hazardRing, bornAt }
     this.structMeshes = new Map(); // sid -> mesh
+    this.nextCloudFrame = 0;
     this.reducedMotion = globalThis.window?.matchMedia?.('(prefers-reduced-motion: reduce)');
     this.tiltUntil = 0;
     this.celebrateUntil = 0;
@@ -669,6 +798,11 @@ export class Orchard3DDiorama {
     this.scene = new THREE.Scene();
     const theme = seasonPalette('spring');
     this.scene.background = makeSkyTexture(theme);
+    if (this.tier < LAST_TIER && this.renderer?.isWebGLRenderer && this.renderer.extensions.has('EXT_color_buffer_float')) {
+      this.envRT = makeValleyEnvironment(this.renderer);
+      this.scene.environment = this.envRT.texture;
+      this.scene.environmentIntensity = theme.envInt;
+    }
     // View-space depth in meadow view: barn through 13.12 m, ridge at
     // 15.3–15.5 m. Keep the landmarks clear and feather only the ridge.
     this.scene.fog = new THREE.Fog(theme.fog, 13.3, 22);
@@ -693,7 +827,7 @@ export class Orchard3DDiorama {
 
     this.fill = new THREE.DirectionalLight(0xb8d8ff, 0.4);
     this.fill.position.set(-5.0, 3.2, 2.0);
-    const rim = new THREE.DirectionalLight(0xffe5bd, 0.65);
+    const rim = new THREE.DirectionalLight(0xffdfa8, 0.78);
     rim.position.set(-2, 3, -7);
     this.scene.add(rim);
     this.scene.add(this.hemi, this.key, this.fill);
@@ -829,6 +963,11 @@ export class Orchard3DDiorama {
     this.resizeObserver?.disconnect();
     for (const slot of this.plotEntries.keys()) this._removePlot(slot);
     this.scene.background.dispose();
+    this.scene.environment = null;
+    this.envRT?.dispose();
+    this.envRT = null;
+    this.cloudStrip?.dispose();
+    this.cloudStrip = null;
     this.meadowMat.map?.dispose();
     this.meadowMat.dispose();
     this.post?.dispose();
@@ -866,6 +1005,7 @@ export class Orchard3DDiorama {
     const t = seasonPalette(seasonId);
     this.scene.background.dispose();
     this.scene.background = makeSkyTexture(t);
+    this.nextCloudFrame = 0;
     const winter = seasonId === 'winter';
     this.batches.flower.visible = !winter;
     this.batches.grass.material.color.setHex(winter ? FROST : GRASS_TINT);
@@ -875,6 +1015,7 @@ export class Orchard3DDiorama {
     this.hemi.intensity = t.hemiInt;
     this.key.color.setHex(t.keyColor);
     this.key.intensity = t.keyInt;
+    this.scene.environmentIntensity = t.envInt;
     dressParticles(this.motes, t);
     if (this.meadowMat.map) this.meadowMat.map.dispose();
     this.meadowMat.map = makePaintedMeadowTexture(t);
@@ -1238,7 +1379,28 @@ export class Orchard3DDiorama {
       shadow.map = null;
       shadow.mapSize.set(settings.shadow, settings.shadow);
     }
+    if (next === LAST_TIER) {
+      if (this.scene) this.scene.environment = null;
+      this.envRT?.dispose();
+      this.envRT = null;
+    }
     this.motes.count = settings.particles;
+  }
+
+  _driftClouds(t) {
+    if (this.tier > 0 || this.reducedMotion?.matches || t < this.nextCloudFrame) return;
+    if (typeof this.renderer?.copyTextureToTexture !== 'function' || !this.scene?.background) return;
+    if (!this.cloudStrip) {
+      const strip = document.createElement('canvas');
+      strip.width = 2048;
+      strip.height = 112; // above the highest distant ridge
+      this.cloudStrip = new THREE.CanvasTexture(strip);
+      this.cloudStrip.colorSpace = THREE.SRGBColorSpace;
+      this.cloudOrigin = new THREE.Vector2(0, 1024 - strip.height);
+    }
+    this.nextCloudFrame = t + 0.25;
+    paintClouds(this.cloudStrip.image.getContext('2d'), seasonPalette(this.seasonId), 38 * Math.sin(t * 0.05));
+    this.renderer.copyTextureToTexture(this.cloudStrip, this.scene.background, null, this.cloudOrigin);
   }
 
   _loop(now) {
@@ -1251,6 +1413,7 @@ export class Orchard3DDiorama {
     const t = this.clock.getElapsedTime();
 
     this.windTime.value = t;
+    if (now !== undefined) this._driftClouds(t);
 
     // Smooth camera preset easing
     this.camera.position.lerp(this.targetCamPos, Math.min(1, dt * 4.5));
@@ -1299,7 +1462,8 @@ export class Character3DTurntable {
     this.visible = false;
     this.charId = null;
     this.model = null;
-    this.userYaw = 0.28;
+    this.userYaw = 0;
+    this.reducedMotion = globalThis.window?.matchMedia?.('(prefers-reduced-motion: reduce)');
     this.dragging = false;
     this.lastX = 0;
     this.loadSeq = 0;
@@ -1383,7 +1547,9 @@ export class Character3DTurntable {
     if (this.model) this.scene.remove(this.model);
     if (fig) {
       this.model = fig;
-      this.userYaw = 0.25;
+      // Keep the idle sway centred on the chosen view while the player reads.
+      this.userYaw = Math.PI / 12;
+      this.swayTime = 0;
       this.scene.add(fig);
       return true;
     }
@@ -1406,8 +1572,8 @@ export class Character3DTurntable {
     this.rafId = window.requestAnimationFrame(() => this._loop());
     const dt = Math.min(this.clock.getDelta(), 0.05);
     if (this.model) {
-      if (!this.dragging) this.userYaw += dt * 0.62;
-      this.model.rotation.y = this.userYaw;
+      if (!this.dragging && !this.reducedMotion?.matches) this.swayTime += dt;
+      this.model.rotation.y = this.userYaw + 0.12 * Math.sin(this.swayTime * 0.7);
     }
     this.renderer.render(this.scene, this.camera);
   }
